@@ -120,6 +120,15 @@ export function mount(host) {
     nav.replaceChildren(action('My account', personal));
     if (me.permissions.includes('users.read')) nav.append(action('Manage users', manage));
     body.replaceChildren(create('h2', 'My account'), create('p', me.username));
+    if (me.permissions.includes('retention.manage')) {
+      const schedule = section('Four-hour account management');
+      const details = create('div');
+      details.setAttribute('aria-live', 'polite');
+      details.append(create('p', 'Checking schedule…'));
+      const refresh = () => loadRenewalStatus(details, current);
+      schedule.append(details, action('Refresh status', refresh));
+      void refresh();
+    }
     if (host.openLedger) {
       const credits = section('');
       const title = credits.firstElementChild;
@@ -177,6 +186,32 @@ export function mount(host) {
         await request('password',{current:old.value,password:next.value});
         body.replaceChildren(); nav.replaceChildren(); message('Password changed. Sign in again.');
       }));
+  }
+  async function loadRenewalStatus(details, current) {
+    try {
+      const {retained, scheduleState, nextRun, lastRun} = await request('renewal-status');
+      if (page !== current) return;
+      const time = value => new Date(value * 1000).toLocaleString();
+      const states = {
+        scheduled: 'Scheduled renewals and cleanup are active.',
+        paused: 'Scheduled renewals and cleanup are paused.',
+        unavailable: 'The renewal and cleanup schedule is unavailable.',
+      };
+      const outcomes = {completed: 'completed', 'retry-needed': 'retry needed', failed: 'failed'};
+      details.replaceChildren(
+        create('p', retained ? 'Your account is kept across resets.' : 'Your account follows the renewal schedule.'),
+        create('p', states[scheduleState] ?? states.unavailable),
+      );
+      if (scheduleState === 'scheduled')
+        details.append(create('p', nextRun === null ? 'Next run unavailable.' : 'Next run: ' + time(nextRun)));
+      details.append(create('p', lastRun
+        ? 'Last run: ' + outcomes[lastRun.outcome] + ' at ' + time(lastRun.finishedAt)
+        : 'Last run unavailable.'));
+    } catch (error) {
+      if (page !== current || !valid()) return;
+      details.replaceChildren(create('p', 'Account management status is unavailable.'));
+      await reportError(error, current);
+    }
   }
   async function loadCreditTiming(box, current) {
     try {
