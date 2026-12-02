@@ -278,7 +278,7 @@ export function mount(host) {
         check.addEventListener('click', event => { if (saving) event.preventDefault(); });
         check.addEventListener('change',async () => {
           const enabled=check.checked;
-          if (op==='retention' && !enabled && !window.confirm('The next scheduled reset deletes this account, its Files and its mailbox. Its address can then be used again. Continue?')) {
+          if (op==='retention' && !enabled && !window.confirm('Allow this account to follow the scheduled renewal and cleanup policy?')) {
             check.checked=true;return;
           }
           if (op==='suspend' && enabled && !window.confirm('Suspend sign-in and revoke this account’s sessions?')) {
