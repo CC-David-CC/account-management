@@ -274,6 +274,14 @@ export function businessWorkspaces({body, create, button, field, request, messag
     if (directory) { showPeople(c); return; }
     if (!managing) {
       body.append(button(destination==='accounting'?'Open my personal book':'Open my personal records',personal));
+      if (destination==='accounting' && c.wallet?.regularHeld!==undefined) {
+        const wallet=card('Current settlement wallet');
+        const cc=amount=>BigInt(amount).toLocaleString()+' CC';
+        wallet.append(facts([['Wallet owner',c.name],['Viewing as',username],['Wallet ID',c.wallet.id],
+          ['Regular balance',cc(c.wallet.regular)],['Pending regular holds',cc(c.wallet.regularHeld)],
+          ['Available regular CC',cc(c.wallet.available)],['Trial balance',cc(c.wallet.trial)]]));
+        body.append(wallet);
+      }
       if (c.statement || destination==='accounting') renderOpening(body,c);
       else body.append(create('p','No opening statement has been posted.'));
       return;
