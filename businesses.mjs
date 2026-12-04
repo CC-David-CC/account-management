@@ -1,11 +1,13 @@
 const dutyLabels = {manage:'Manager', work:'Worker', bookkeep:'Bookkeeper', pay:'Payer', review:'Reviewer'};
 const relationshipLabels = {employee:'Employee', customer:'Customer', supplier:'Supplier', resident:'Resident'};
+export const directoryTitles = {people:'People and affiliations', crm:'Customers and suppliers', hiring:'Staff register'};
 
 export function businessWorkspaces({body, create, button, field, request, message, valid, subject, username,
   destination='management', openPersonal}) {
   let sequence = 0;
   const managing=destination==='management';
-  const title=managing?'My businesses':destination==='accounting'?'Company books':'Company statements';
+  const directory=Object.hasOwn(directoryTitles,destination);
+  const title=directory?directoryTitles[destination]:managing?'My businesses':destination==='accounting'?'Company books':'Company statements';
   function input(type, label, size) {
     const node = create('input');
     node.type = type;
@@ -64,12 +66,12 @@ export function businessWorkspaces({body, create, button, field, request, messag
     const catalog = await task('catalog');
     if (!valid() || current !== sequence) return;
     const chosen = catalog.companies.find(c => c.id === catalog.active);
-    if (openSelected && chosen?.canKeepBooks) return detail(chosen.id);
+    if (openSelected && chosen && (directory || chosen.canKeepBooks)) return detail(chosen.id);
     body.replaceChildren(create('h2',title));
     body.append(create('p','Acting for '+(chosen?.name ?? username)));
-    if (chosen || !managing) body.append(button(managing?'Use personal account':destination==='accounting'?'Open my personal book':'Open my personal records',personal));
+    if (!directory && (chosen || !managing)) body.append(button(managing?'Use personal account':destination==='accounting'?'Open my personal book':'Open my personal records',personal));
     for (const company of catalog.companies) {
-      if (managing || company.canKeepBooks) body.append(button('Open '+company.name, () => detail(company.id)));
+      if (directory || managing || company.canKeepBooks) body.append(button('Open '+company.name, () => detail(company.id)));
     }
     if (managing && catalog.existingTeams?.length) {
       const teams=card('Team projects');
@@ -214,15 +216,48 @@ export function businessWorkspaces({body, create, button, field, request, messag
       button('Add opening account',()=>{quote.replaceChildren();appendLine();}),payerLabel,review,quote);
     panel.append(section);
   }
+  function showPeople(c) {
+    const appointments=card('Operating appointments');
+    for (const a of c.appointments) {
+      const row=create('div');
+      row.append(create('p',(a.name ?? a.person)+' · '+dutyLabels[a.duty]+' · '+a.scopeName+' · '+showDate(a.from)+(a.until?' to '+showDate(a.until):' to present')));
+      if (managing && c.isOwner && !a.until && !c.owners?.some(o=>o.person===a.person&&!o.until) && a.person!==subject) {
+        row.append(button('End '+dutyLabels[a.duty]+' appointment',async () => {
+          await change(c.business,{action:'end-appointment',scope:a.scope,assignment:a.duty,person:a.person});await detail(c.business);
+        }));
+      }
+      appointments.append(row);
+    }
+    if (destination!=='crm' && c.appointments.length) body.append(appointments);
+    const visible=c.affiliations.filter(a=>destination==='crm'?['customer','supplier'].includes(a.relationship):
+      destination==='hiring'?a.relationship==='employee':true);
+    if (!visible.length && !directory) return;
+    const affiliations=card('Relationships');
+    if (!visible.length) affiliations.append(create('p','No recorded relationships in this register.'));
+    for (const a of visible) {
+      const row=create('div'), caption=relationshipLabels[a.relationship];
+      row.append(create('p',(a.name ?? a.person)+' · '+caption+' · '+showDate(a.from)+(a.until?' to '+showDate(a.until):' to present')));
+      if (managing && !a.until && (c.isOwner || c.canManage || a.person===subject)) {
+        row.append(button('End '+caption+' relationship',async () => {
+          await change(c.business,{action:'end-affiliation',person:a.person,relationship:a.relationship,since:a.from});
+          if (a.person===subject) await home(); else await detail(c.business);
+          message(caption+' relationship ended.');
+        }));
+      }
+      affiliations.append(row);
+    }
+    body.append(affiliations);
+  }
   async function detail(business) {
     const current=++sequence;
     const c=await task('detail',{business});
     if (!valid()||current!==sequence) return;
-    if (!managing && !c.canKeepBooks) throw Error('A company bookkeeping appointment is required to open this book.');
+    if (!managing && !directory && !c.canKeepBooks) throw Error('A company bookkeeping appointment is required to open this book.');
     await task('select',{business});
     if (!valid()||current!==sequence) return;
     body.replaceChildren(create('h2',c.name),create('p','Acting for '+c.name),button('All my businesses',home),
       facts([['Business reference',business]]));
+    if (directory) { showPeople(c); return; }
     if (!managing) {
       body.append(button(destination==='accounting'?'Open my personal book':'Open my personal records',personal));
       if (c.statement || destination==='accounting') renderOpening(body,c);
@@ -235,24 +270,7 @@ export function businessWorkspaces({body, create, button, field, request, messag
       for (const o of c.owners) owners.append(create('p',(o.name ?? o.person)+' · '+showDate(o.from)+(o.until?' to '+showDate(o.until):' to present')));
       body.append(owners);
     }
-    const appointments=card('Operating appointments');
-    for (const a of c.appointments) {
-      const row=create('div');
-      row.append(create('p',(a.name ?? a.person)+' · '+dutyLabels[a.duty]+' · '+a.scopeName+' · '+showDate(a.from)+(a.until?' to '+showDate(a.until):' to present')));
-      if (c.isOwner && !a.until && !c.owners?.some(o=>o.person===a.person&&!o.until) && a.person!==subject) {
-        row.append(button('End '+dutyLabels[a.duty]+' appointment',async () => {
-          await change(business,{action:'end-appointment',scope:a.scope,assignment:a.duty,person:a.person});await detail(business);
-        }));
-      }
-      appointments.append(row);
-    }
-    if (c.appointments.length) body.append(appointments);
-    if (c.affiliations.length) {
-      const affiliations=card('Relationships');
-      for (const a of c.affiliations) affiliations.append(create('p',(a.name ?? a.person)+' · '+relationshipLabels[a.relationship]
-        +' · '+showDate(a.from)+(a.until?' to '+showDate(a.until):' to present')));
-      body.append(affiliations);
-    }
+    showPeople(c);
     if (c.canManage) {
       const branch=card('Branches'),[label,name]=input('text','Branch name',120);
       branch.append(...c.scopes.filter(s=>s.id!==business).map(s=>create('p',s.name)),label,button('Add branch',async () => {
