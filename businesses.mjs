@@ -217,6 +217,20 @@ export function businessWorkspaces({body, create, button, field, request, messag
     panel.append(section);
   }
   function showPeople(c) {
+    if ((managing || destination==='people') && c.transferMandates?.length) {
+      const mandates=card('Transfer mandates');
+      for (const m of c.transferMandates) {
+        const state=m.active?'Active':m.closed || m.appointmentEnded?'Ended':'Expired';
+        const period=m.closed ?? m.appointmentEnded;
+        mandates.append(create('h4',(m.name??m.person)+' · '+state),facts([
+          ['Acting for',c.name],['Permitted action','Pay from the organization’s regular CC wallet'],
+          ['Authorized by',m.authorizerName??m.authorizedBy],['Starts',showDate(m.starts)],['Valid through',m.expires+' UTC'],
+          ...(period?[['Ended',showDate(period)]]:[]),['Transfer limit including fees',BigInt(m.limit).toLocaleString()+' CC'],
+          ['Debited including fees',BigInt(m.debited).toLocaleString()+' CC'],['Mandate reference',m.id],
+        ]));
+      }
+      body.append(mandates);
+    }
     const appointments=card('Operating appointments');
     for (const a of c.appointments) {
       const row=create('div');
