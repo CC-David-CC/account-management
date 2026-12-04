@@ -28,6 +28,11 @@ section {background:var(--card); border:1px solid var(--border); border-radius:.
 section:empty {display:none}
 h2,h3 {margin:0 0 .65rem; font-size:1.2rem} h2 {font-size:1.5rem}
 label {display:block; margin:.6rem 0}
+[hidden] {display:none !important}
+select {display:block; max-width:100%; margin-top:.2rem; padding:.35rem; font:inherit; color:var(--text); background:var(--card)}
+dd {margin:0 0 .5rem; overflow-wrap:anywhere}
+dt {font-weight:600}
+th,td {padding:.15rem .6rem .15rem 0; text-align:left}
 label:not(.toggle) input {display:block; margin-top:.2rem; max-width:100%}
 input,button {font:inherit;padding:.35rem .6rem} button {cursor:pointer; margin-right:.35rem}
 button,input:not([type=checkbox]) {background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:.25rem}

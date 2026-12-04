@@ -1,3 +1,5 @@
+import {businessWorkspaces} from './businesses.mjs';
+
 const mailSettings = {
   mailbox: 'Mailbox access',
   send_local: 'Send to WebOS users',
@@ -74,6 +76,7 @@ export function mount(host) {
   }
   function field(text, input) {
     const label = create('label', text);
+    input.setAttribute('aria-label', text);
     label.append(input);
     return label;
   }
@@ -118,6 +121,11 @@ export function mount(host) {
     if (current !== page) return;
     me = profile;
     nav.replaceChildren(action('My account', personal));
+    if (me.businessWorkspaces) nav.append(action('My businesses', async () => {
+      const view=++page;
+      await businessWorkspaces({body,create,button:action,field,request,message,
+        valid:()=>valid() && page===view,subject,username:me.username});
+    }));
     if (me.permissions.includes('users.read')) nav.append(action('Manage users', manage));
     body.replaceChildren(create('h2', 'My account'), create('p', me.username));
     if (me.permissions.includes('retention.manage')) {

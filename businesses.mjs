@@ -1,0 +1,275 @@
+const dutyLabels = {manage:'Manager', work:'Worker', bookkeep:'Bookkeeper', pay:'Payer', review:'Reviewer'};
+const relationshipLabels = {employee:'Employee', customer:'Customer', supplier:'Supplier', resident:'Resident'};
+
+export function businessWorkspaces({body, create, button, field, request, message, valid, subject, username,
+  destination='management', openPersonal}) {
+  let sequence = 0;
+  const managing=destination==='management';
+  const title=managing?'My businesses':destination==='accounting'?'Company books':'Company statements';
+  function input(type, label, size) {
+    const node = create('input');
+    node.type = type;
+    if (size) node.maxLength = size;
+    return [field(label, node), node];
+  }
+  function select(label, entries) {
+    const node = create('select');
+    for (const [value, caption] of entries) {
+      const option = create('option', caption); option.value = value; node.append(option);
+    }
+    return [field(label, node), node];
+  }
+  function card(title) {
+    const element = create('section'); element.append(create('h3', title)); return element;
+  }
+  function facts(entries) {
+    const list = create('dl');
+    for (const [label, value] of entries) list.append(create('dt', label), create('dd', value));
+    return list;
+  }
+  const showDate = value => new Date(value).toLocaleString();
+  const task = (operation, data={}) => request('business-'+operation, data);
+  // Retain only a digest and reference while a confirmation is outstanding.
+  // Re-entering the same action after a lost response reopens its receipt.
+  const pending = new Map();
+  async function change(business, details) {
+    const bytes = new TextEncoder().encode(JSON.stringify([subject, business, details]));
+    const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
+      .map(b => b.toString(16).padStart(2,'0')).join('');
+    const key = 'webos:business-action:'+digest;
+    let id = pending.get(key);
+    try { id ||= sessionStorage.getItem(key); } catch {}
+    id ||= crypto.randomUUID();
+    pending.set(key, id);
+    try { sessionStorage.setItem(key, id); } catch {}
+    function forget() {
+      pending.delete(key); try { sessionStorage.removeItem(key); } catch {}
+    }
+    let result;
+    try { result = await task('change', {business:business ?? id, reference:id, change:details}); }
+    catch (error) {
+      if ([400,403,404,409,422].includes(error.status)) forget();
+      throw error;
+    }
+    if (result.reference !== id || result.business !== (business ?? id)) throw Error('The business action could not be confirmed.');
+    forget();
+    return result;
+  }
+  async function personal() {
+    await task('select',{business:null});
+    if (openPersonal) openPersonal(); else await home();
+  }
+  async function home(openSelected=false) {
+    const current = ++sequence;
+    const catalog = await task('catalog');
+    if (!valid() || current !== sequence) return;
+    const chosen = catalog.companies.find(c => c.id === catalog.active);
+    if (openSelected && chosen?.canKeepBooks) return detail(chosen.id);
+    body.replaceChildren(create('h2',title));
+    body.append(create('p','Acting for '+(chosen?.name ?? username)));
+    if (chosen || !managing) body.append(button(managing?'Use personal account':destination==='accounting'?'Open my personal book':'Open my personal records',personal));
+    for (const company of catalog.companies) {
+      if (managing || company.canKeepBooks) body.append(button('Open '+company.name, () => detail(company.id)));
+    }
+    if (managing && catalog.existingTeams?.length) {
+      const teams=card('Team projects');
+      for (const team of catalog.existingTeams) teams.append(create('p',team.name+' · '+(team.role==='manager'?'Manager':'Worker')));
+      teams.append(create('p','Open Team projects in the app that holds the work.'));body.append(teams);
+    }
+    const open = card('Open by reference');
+    const [referenceLabel,reference] = input('text','Business reference',36);
+    open.append(referenceLabel,button('Open business',() => detail(reference.value.trim())));
+    body.append(open);
+    if (!managing) return;
+    if (catalog.invitations.length) {
+      const invites = card('Invitations');
+      for (const row of catalog.invitations) {
+        const section = create('section');
+        const title = row.kind === 'appointment' ? dutyLabels[row.assignment]+' · '+row.scope :
+          row.kind === 'affiliation' ? relationshipLabels[row.assignment] :
+          row.kind === 'successor' ? 'Succeed the current owner' : 'Accept ownership';
+        section.append(create('h4',row.name),create('p',title+' · Offered by '+row.inviter));
+        const answer = async accept => {
+          await change(row.business,{action:'answer',invitation:row.id,accept}); await home();
+          message(accept?'Invitation accepted.':'Invitation declined.');
+        };
+        section.append(button('Accept invitation', () => answer(true)),button('Decline invitation', () => answer(false)));
+        invites.append(section);
+      }
+      body.append(invites);
+    }
+    if (catalog.eligible) {
+      const newBusiness = card('Register a business');
+      const [nameLabel,name] = input('text','Business name',120);
+      const [modeLabel,mode] = select('Ownership',[['own','I own this business'],['client','I am setting this up for a client']]);
+      const [targetLabel,target] = input('text','Client username',28); targetLabel.hidden = true;
+      mode.addEventListener('change',() => { targetLabel.hidden=mode.value!=='client'; });
+      newBusiness.append(nameLabel,modeLabel,targetLabel,button('Create business',async () => {
+        const details = {action:'create',name:name.value.trim()};
+        if (mode.value==='client') details.client=target.value.trim().toLowerCase();
+        const result=await change(null,details);
+        if (details.client) { await home(); message('Ownership invitation sent to '+details.client+'.'); }
+        else { await detail(result.business); message('Business registered.'); }
+      }));
+      body.append(newBusiness);
+    }
+  }
+  function addInvites(panel, company) {
+    const mine=company.appointments.filter(a=>a.person===subject && !a.until);
+    function may(scope,duty) {
+      return company.isOwner || mine.some(a=>a.duty===duty && (a.scope===company.business || a.scope===scope));
+    }
+    const scopes=company.scopes.filter(s=>may(s.id,'manage')).map(s=>[s.id,s.name]);
+    const invite=card('Offer an appointment or relationship');
+    const [personLabel,person]=input('text','Recipient username',28);
+    const kinds=[['appointment','Operating appointment']];
+    if (may(company.business,'manage')) kinds.push(['affiliation','Relationship']);
+    if (company.isOwner) kinds.push(['ownership','Add a co-owner'],['successor','Transfer my ownership and end my duties']);
+    const [kindLabel,kind]=select('Invitation type',kinds);
+    const [scopeLabel,scope]=select('Scope',scopes);
+    const [dutyLabel,duty]=select('Operating duty',[]);
+    function updateDuties() {
+      const previous=duty.value;
+      duty.replaceChildren();
+      for (const [value,caption] of Object.entries(dutyLabels)) {
+        if (!may(scope.value,value)) continue;
+        const option=create('option',caption);option.value=value;duty.append(option);
+      }
+      if (Array.from(duty.options).some(option=>option.value===previous)) duty.value=previous;
+    }
+    scope.addEventListener('change',updateDuties);updateDuties();
+    const [relationshipLabel,relationship]=select('Relationship',Object.entries(relationshipLabels));
+    const update = () => {
+      scopeLabel.hidden=dutyLabel.hidden=kind.value!=='appointment';
+      relationshipLabel.hidden=kind.value!=='affiliation';
+    };
+    kind.addEventListener('change',update);update();
+    invite.append(personLabel,kindLabel,scopeLabel,dutyLabel,relationshipLabel,button('Send invitation',async () => {
+      const details={action:'invite',recipient:person.value.trim().toLowerCase(),kind:kind.value};
+      if (kind.value==='appointment') Object.assign(details,{scope:scope.value,assignment:duty.value});
+      if (kind.value==='affiliation') details.assignment=relationship.value;
+      const result=await change(company.business,details);
+      message('Invitation sent. Reference '+result.reference);person.value='';
+    }));
+    panel.append(invite);
+  }
+  function renderOpening(panel, company) {
+    const statement=company.statement;
+    if (statement) {
+      const section=card('Opening statement');
+      section.append(facts([['Book owner',company.name],['Home currency',statement.currency],['Local calendar',statement.calendar],
+        ['Effective date',statement.effective],['Entered by',statement.enteredName ?? statement.enteredBy],['Entered at',showDate(statement.enteredAt)]]));
+      const lines=create('table');
+      for (const item of statement.lines) {
+        const row=create('tr'),account=create('th',item.account);
+        account.scope='row';row.append(account,create('td',item.amount+' '+statement.currency));lines.append(row);
+      }
+      section.append(lines);
+      if (statement.charge) {
+        const charge=statement.charge;
+        section.append(create('h4','Service receipt'),facts([['Acting for',company.name],['Charged to',
+          charge.payerName ?? (charge.payer===subject?username:charge.payer==='party:'+company.business?company.name:charge.payer)],
+          ['Posted charge',charge.price+' '+charge.funding+' CC'],['Reference',charge.reference]]));
+      }
+      panel.append(section);return;
+    }
+    const section=card('Open the company book');
+    const [currencyLabel,currency]=input('text','Home currency',3);currency.placeholder='EUR';
+    const [calendarLabel,calendar]=input('text','Local calendar',80);calendar.placeholder='Gregorian';
+    const [effectiveLabel,effective]=input('date','Effective date');
+    const rows=create('div'),lines=[];
+    function appendLine() {
+      const number=lines.length+1, row=create('div');
+      const [accountLabel,account]=input('text','Account '+number,120);
+      const [valueLabel,value]=input('text','Signed amount '+number,24);value.inputMode='decimal';
+      row.append(accountLabel,valueLabel);rows.append(row);lines.push({account,value});
+    }
+    appendLine();appendLine();
+    const payers=[['','Choose a payer']];
+    if (company.appointments.some(a=>!a.until && a.person===subject && a.scope===company.business && a.duty==='pay')) payers.push(['party:'+company.business,company.name+' regular wallet']);
+    payers.push([subject,'My own available CC']);
+    const [payerLabel,payer]=select('Charged to',payers);
+    const quote=create('div');
+    const review=button('Review opening statement',async () => {
+      if (!payer.value) throw Error('Choose who will pay the 1 CC service charge.');
+      const draft={action:'open-book',currency:currency.value.trim().toUpperCase(),calendar:calendar.value.trim(),effective:effective.value,
+        lines:lines.map(({account,value})=>({account:account.value.trim(),amount:value.value.trim()})),payer:payer.value};
+      const price=await task('opening-quote',{business:company.business,payer:payer.value});
+      if (!valid())return;
+      const payerName=price.payer===subject?username:company.name;
+      const summary=facts([['Acting for',company.name],['Entered by',username],['Charged to',payerName],
+        ['Price',price.price+' CC for one posted opening statement'],['Funding wallet',price.funding ?? 'Insufficient available credits']]);
+      const confirm=button('Confirm opening statement and pay 1 CC',async () => {
+        await change(company.business,{...draft,price:price.price,funding:price.funding});
+        await detail(company.business);message('Opening statement posted.');
+      });
+      confirm.disabled=!price.funding;
+      quote.replaceChildren(create('h4','Review opening statement'),summary,
+        create('p',draft.currency+' · '+draft.calendar+' · '+draft.effective),
+        ...draft.lines.map(l=>create('p',l.account+'  '+l.amount+' '+draft.currency)),confirm);
+      quote.scrollIntoView({block:'nearest'});
+    });
+    section.addEventListener('input',()=>quote.replaceChildren());
+    section.append(currencyLabel,calendarLabel,effectiveLabel,create('p','Enter debits as positive amounts and credits as negative amounts.'),rows,
+      button('Add opening account',()=>{quote.replaceChildren();appendLine();}),payerLabel,review,quote);
+    panel.append(section);
+  }
+  async function detail(business) {
+    const current=++sequence;
+    const c=await task('detail',{business});
+    if (!valid()||current!==sequence) return;
+    if (!managing && !c.canKeepBooks) throw Error('A company bookkeeping appointment is required to open this book.');
+    await task('select',{business});
+    if (!valid()||current!==sequence) return;
+    body.replaceChildren(create('h2',c.name),create('p','Acting for '+c.name),button('All my businesses',home),
+      facts([['Business reference',business]]));
+    if (!managing) {
+      body.append(button(destination==='accounting'?'Open my personal book':'Open my personal records',personal));
+      if (c.statement || destination==='accounting') renderOpening(body,c);
+      else body.append(create('p','No opening statement has been posted.'));
+      return;
+    }
+    if (c.wallet) body.append(facts([['Business regular wallet',BigInt(c.wallet.regular).toLocaleString()+' CC'],['Wallet ID',c.wallet.id]]));
+    if (c.owners) {
+      const owners=card('Ownership');
+      for (const o of c.owners) owners.append(create('p',(o.name ?? o.person)+' · '+showDate(o.from)+(o.until?' to '+showDate(o.until):' to present')));
+      body.append(owners);
+    }
+    const appointments=card('Operating appointments');
+    for (const a of c.appointments) {
+      const row=create('div');
+      row.append(create('p',(a.name ?? a.person)+' · '+dutyLabels[a.duty]+' · '+a.scopeName+' · '+showDate(a.from)+(a.until?' to '+showDate(a.until):' to present')));
+      if (c.isOwner && !a.until && !c.owners?.some(o=>o.person===a.person&&!o.until) && a.person!==subject) {
+        row.append(button('End '+dutyLabels[a.duty]+' appointment',async () => {
+          await change(business,{action:'end-appointment',scope:a.scope,assignment:a.duty,person:a.person});await detail(business);
+        }));
+      }
+      appointments.append(row);
+    }
+    if (c.appointments.length) body.append(appointments);
+    if (c.affiliations.length) {
+      const affiliations=card('Relationships');
+      for (const a of c.affiliations) affiliations.append(create('p',(a.name ?? a.person)+' · '+relationshipLabels[a.relationship]
+        +' · '+showDate(a.from)+(a.until?' to '+showDate(a.until):' to present')));
+      body.append(affiliations);
+    }
+    if (c.canManage) {
+      const branch=card('Branches'),[label,name]=input('text','Branch name',120);
+      branch.append(...c.scopes.filter(s=>s.id!==business).map(s=>create('p',s.name)),label,button('Add branch',async () => {
+        await change(business,{action:'branch',name:name.value.trim()});await detail(business);
+      }));body.append(branch);
+    }
+    if (c.isOwner || c.appointments.some(a=>a.duty==='manage'&&a.person===subject&&!a.until)) addInvites(body,c);
+    if (c.canKeepBooks) renderOpening(body,c);
+    if (!c.isOwner) {
+      const departure=card('Leave this business');
+      departure.append(button('Review departure',() => {
+        departure.replaceChildren(create('p','End your active appointments and relationships at '+c.name+'?'),
+          button('Confirm departure',async ()=>{await change(business,{action:'leave'});await home();message('Departure recorded.');}),
+          button('Keep my appointments',()=>detail(business)));
+      }));
+      body.append(departure);
+    }
+  }
+  return home(!managing);
+}
