@@ -33,6 +33,7 @@ export function mount(host) {
   let closed = false;
   let page = 0;
   let me;
+  const pendingSponsorships = new Map();
   function valid() { return !closed && subject && host.storage.signedInSubject() === subject; }
   async function request(operation, fields = {}) {
     const context = await host.storage.accountFileContext();
@@ -126,6 +127,7 @@ export function mount(host) {
       await businessWorkspaces({body,create,button:action,field,request,message,
         valid:()=>valid() && page===view,subject,username:me.username});
     }));
+    if (me.serviceSponsorships) nav.append(action('Sponsorships', sponsorships));
     if (me.permissions.includes('users.read')) nav.append(action('Manage users', manage));
     body.replaceChildren(create('h2', 'My account'), create('p', me.username));
     if (me.permissions.includes('retention.manage')) {
@@ -194,6 +196,105 @@ export function mount(host) {
         await request('password',{current:old.value,password:next.value});
         body.replaceChildren(); nav.replaceChildren(); message('Password changed. Sign in again.');
       }));
+  }
+
+  async function sponsorships() {
+    const current = ++page;
+    const [result, catalog] = await Promise.all([request('sponsorship-list'), request('business-catalog')]);
+    if (!valid() || current !== page) return;
+    const {agreements, renewalSponsor} = result;
+    async function change(details, confirmation) {
+      const input = new TextEncoder().encode(JSON.stringify([subject, details]));
+      const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', input));
+      const key = 'webos:sponsorship:' + Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+      let reference = pendingSponsorships.get(key);
+      try { reference ||= sessionStorage.getItem(key); } catch {}
+      reference ||= crypto.randomUUID();
+      pendingSponsorships.set(key, reference);
+      try { sessionStorage.setItem(key, reference); } catch {}
+      function forget() {
+        pendingSponsorships.delete(key);
+        try { sessionStorage.removeItem(key); } catch {}
+      }
+      try {
+        const receipt = await request('sponsorship-change', {reference, change:details});
+        if (receipt.reference !== reference) throw Error('Check the sponsorship before trying again.');
+      } catch (error) {
+        if ([403, 409, 422].includes(error.status)) forget();
+        throw error;
+      }
+      forget();
+      if (current === page && valid()) {
+        await sponsorships();
+        message(confirmation);
+      }
+    }
+    const selected = agreements.find(agreement => agreement.id === renewalSponsor);
+    const selection = section('Four-hour renewal payer');
+    selection.append(create('p', selected ? selected.payer + ' · ' + (selected.canCoverRenewal ? 'Covers the next eligible 200 CC renewal' :
+      'Paused. Choose another sponsor or confirm self-payment.') : 'Self-payment from your available CC.'));
+    if (selected) selection.append(action('Switch to self-payment', () =>
+      change({action:'self-pay'}, 'Your next renewal will use your own available CC.')));
+
+    const history = section('Sponsorship agreements');
+    const states = {offered:'Awaiting acceptance', accepted:'Accepted', ended:'Ended', expired:'Expired', paused:'Paused'};
+    for (const agreement of agreements) {
+      const card = create('article');
+      const services = [];
+      if (agreement.renewal) services.push('200 CC per four-hour renewal');
+      if (agreement.openingBusiness) services.push('1 CC for the opening statement at ' + agreement.openingBusinessName);
+      card.append(create('h4', agreement.forMe ? 'From ' + agreement.payer : 'For ' + agreement.beneficiary),
+        create('p', states[agreement.state] + ' · ' + services.join(' · ')),
+        create('p', agreement.spent + ' of ' + agreement.cap + ' CC charged · Ends ' + new Date(agreement.expiresAt).toLocaleString()),
+        create('p', 'Payer ' + agreement.payer + ' · Authorized by ' + (agreement.signer ?? agreement.payer)));
+      const {id} = agreement;
+      if (agreement.forMe && agreement.state === 'offered') {
+        card.append(action('Accept sponsorship', () => change({action:'accept',agreement:id}, 'Sponsorship accepted.')));
+      }
+      if (agreement.forMe && agreement.canSelect && agreement.renewal && renewalSponsor !== id) {
+        card.append(action('Use for renewals', () => change({action:'select',agreement:id}, 'Renewal sponsor selected.')));
+      }
+      if (['offered','accepted','paused'].includes(agreement.state)) {
+        card.append(action('End sponsorship', () => change({action:'end',agreement:id}, 'Sponsorship ended.')));
+      }
+      history.append(card);
+    }
+    if (!agreements.length) history.append(create('p', 'No sponsorship agreements yet.'));
+
+    function choose(initial, companies) {
+      const select = create('select');
+      const first = create('option', initial);
+      first.value = '';
+      select.append(first);
+      for (const company of companies) {
+        const option = create('option', company.name);
+        option.value = company.id;
+        select.append(option);
+      }
+      return select;
+    }
+    const offer = section('Offer a sponsorship');
+    const beneficiary = input('text');
+    beneficiary.maxLength = 28;
+    const payer = choose('My regular wallet', catalog.companies.filter(company => company.owner));
+    const cap = input('text');
+    cap.inputMode = 'numeric';
+    cap.maxLength = 19;
+    const expires = input('datetime-local');
+    const renewal = input('checkbox');
+    renewal.checked = true;
+    const opening = choose('No opening statement', catalog.companies);
+    offer.append(field('Recipient username', beneficiary), field('Payer', payer), field('Spending cap (CC)', cap),
+      field('Expires at (local time)', expires), field('Cover four-hour renewals', renewal),
+      field('Cover a company opening statement', opening), action('Offer sponsorship', async () => {
+        const end = new Date(expires.value);
+        if (!Number.isFinite(end.getTime()) || end <= new Date()) throw Error('Choose a future expiration date and time.');
+        await change({action:'offer',beneficiary:beneficiary.value.trim(),cap:cap.value.trim(),
+          expiresAt:end.toISOString(),renewal:renewal.checked,
+          ...(payer.value ? {payerBusiness:payer.value} : {}), ...(opening.value ? {openingBusiness:opening.value} : {})},
+        'Sponsorship offered.');
+      }));
+    body.replaceChildren(create('h2', 'Sponsorships'), selection, history, offer);
   }
   async function loadRenewalStatus(details, current) {
     try {

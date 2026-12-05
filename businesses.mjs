@@ -190,6 +190,7 @@ export function businessWorkspaces({body, create, button, field, request, messag
     const payers=[['','Choose a payer']];
     if (company.appointments.some(a=>!a.until && a.person===subject && a.scope===company.business && a.duty==='pay')) payers.push(['party:'+company.business,company.name+' regular wallet']);
     payers.push([subject,'My own available CC']);
+    for (const sponsor of company.openingSponsors ?? []) payers.push(['sponsor:'+sponsor.id,sponsor.payer+' sponsorship']);
     const [payerLabel,payer]=select('Charged to',payers);
     const quote=create('div');
     const review=button('Review opening statement',async () => {
@@ -198,11 +199,12 @@ export function businessWorkspaces({body, create, button, field, request, messag
         lines:lines.map(({account,value})=>({account:account.value.trim(),amount:value.value.trim()})),payer:payer.value};
       const price=await task('opening-quote',{business:company.business,payer:payer.value});
       if (!valid())return;
-      const payerName=price.payer===subject?username:company.name;
+      const payerName=price.payerName ?? (price.payer===subject?username:company.name);
       const summary=facts([['Acting for',company.name],['Entered by',username],['Charged to',payerName],
         ['Price',price.price+' CC for one posted opening statement'],['Funding wallet',price.funding ?? 'Insufficient available credits']]);
       const confirm=button('Confirm opening statement and pay 1 CC',async () => {
-        await change(company.business,{...draft,price:price.price,funding:price.funding});
+        await change(company.business,{...draft,payer:price.payer,price:price.price,funding:price.funding,
+          ...(price.sponsorship ? {sponsorship:price.sponsorship} : {})});
         await detail(company.business);message('Opening statement posted.');
       });
       confirm.disabled=!price.funding;
