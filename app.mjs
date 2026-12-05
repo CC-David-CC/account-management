@@ -243,6 +243,7 @@ export function mount(host) {
       const services = [];
       if (agreement.renewal) services.push('200 CC per four-hour renewal');
       if (agreement.openingBusiness) services.push('1 CC for the opening statement at ' + agreement.openingBusinessName);
+      if (agreement.outsideMail) services.push('1 CC per outside mail delivery');
       card.append(create('h4', agreement.forMe ? 'From ' + agreement.payer : 'For ' + agreement.beneficiary),
         create('p', states[agreement.state] + ' · ' + services.join(' · ')),
         create('p', agreement.spent + ' of ' + agreement.cap + ' CC charged · Ends ' + new Date(agreement.expiresAt).toLocaleString()),
@@ -284,14 +285,18 @@ export function mount(host) {
     const renewal = input('checkbox');
     renewal.checked = true;
     const opening = choose('No opening statement', catalog.companies);
+    const outsideMail = input('checkbox');
     offer.append(field('Recipient username', beneficiary), field('Payer', payer), field('Spending cap (CC)', cap),
       field('Expires at (local time)', expires), field('Cover four-hour renewals', renewal),
-      field('Cover a company opening statement', opening), action('Offer sponsorship', async () => {
+      field('Cover a company opening statement', opening));
+    if (result.outsideMailSponsorship) offer.append(field('Cover outside mail delivery', outsideMail));
+    offer.append(action('Offer sponsorship', async () => {
         const end = new Date(expires.value);
         if (!Number.isFinite(end.getTime()) || end <= new Date()) throw Error('Choose a future expiration date and time.');
         await change({action:'offer',beneficiary:beneficiary.value.trim(),cap:cap.value.trim(),
           expiresAt:end.toISOString(),renewal:renewal.checked,
-          ...(payer.value ? {payerBusiness:payer.value} : {}), ...(opening.value ? {openingBusiness:opening.value} : {})},
+          ...(payer.value ? {payerBusiness:payer.value} : {}), ...(opening.value ? {openingBusiness:opening.value} : {}),
+          ...(outsideMail.checked ? {outsideMail:true} : {})},
         'Sponsorship offered.');
       }));
     body.replaceChildren(create('h2', 'Sponsorships'), selection, history, offer);
