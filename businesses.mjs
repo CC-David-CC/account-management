@@ -30,6 +30,23 @@ export function businessWorkspaces({body, create, button, field, request, messag
     return list;
   }
   const showDate = value => new Date(value).toLocaleString();
+  function renderHandover(p, packet) {
+    p.append(facts([
+      ['Outgoing signer',packet.outgoingName],['Incoming steward',packet.incomingName],
+      ['Represented business',packet.business],['Records delivery',packet.title],
+      ['Delivery reference',packet.delivery],['Manifest SHA-256',packet.manifestSHA256],
+    ]));
+    const files=create('ul');
+    for (const item of packet.files) files.append(create('li',item.name));
+    p.append(files);
+    if (packet.acceptedAt) p.append(create('p','Ownership accepted '+showDate(packet.acceptedAt)));
+    if (packet.balances) {
+      const cc=value=>BigInt(value).toLocaleString()+' CC';
+      p.append(facts([['Accounting book',packet.balances.book],['Wallet ID at handover',packet.balances.wallet],
+        ['Regular balance at handover',cc(packet.balances.regular)],['Held at handover',cc(packet.balances.held)],
+        ['Available at handover',cc(packet.balances.available)],['Trial balance at handover',cc(packet.balances.trial)]]));
+    }
+  }
   const task = (operation, data={}) => request('business-'+operation, data);
   // Retain only a digest and reference while a confirmation is outstanding.
   // Re-entering the same action after a lost response reopens its receipt.
@@ -95,7 +112,19 @@ export function businessWorkspaces({body, create, button, field, request, messag
           await change(row.business,{action:'answer',invitation:row.id,accept}); await home();
           message(accept?'Invitation accepted.':'Invitation declined.');
         };
-        section.append(button('Accept invitation', () => answer(true)),button('Decline invitation', () => answer(false)));
+        if (row.handover) {
+          const review=create('details');
+          review.append(create('summary','Review handover'));
+          renderHandover(review,row.handover);
+          if (row.handover.documentsAcceptedAt) {
+            review.append(button('Accept handover and take ownership',() => answer(true)));
+          } else {
+            review.append(create('p','Accept and review the originals in Records before taking ownership.'),
+              button('Check Records delivery',() => home()));
+          }
+          section.append(review);
+        } else section.append(button('Accept invitation', () => answer(true)));
+        section.append(button('Decline invitation', () => answer(false)));
         invites.append(section);
       }
       body.append(invites);
@@ -141,17 +170,27 @@ export function businessWorkspaces({body, create, button, field, request, messag
     }
     scope.addEventListener('change',updateDuties);updateDuties();
     const [relationshipLabel,relationship]=select('Relationship',Object.entries(relationshipLabels));
+    const [deliveryLabel,delivery]=input('text','Handover delivery reference',36);
+    const handover=create('div');
+    handover.append(create('p','Send the mandate, asset and key register, balances, and open obligations to the successor in Records. Paste the reference from its delivery receipt.'),deliveryLabel);
     const update = () => {
       scopeLabel.hidden=dutyLabel.hidden=kind.value!=='appointment';
       relationshipLabel.hidden=kind.value!=='affiliation';
+      handover.hidden=kind.value!=='successor'||!company.handoverAvailable;
     };
     kind.addEventListener('change',update);update();
-    invite.append(personLabel,kindLabel,scopeLabel,dutyLabel,relationshipLabel,button('Send invitation',async () => {
+    invite.append(personLabel,kindLabel,scopeLabel,dutyLabel,relationshipLabel,handover,button('Send invitation',async () => {
       const details={action:'invite',recipient:person.value.trim().toLowerCase(),kind:kind.value};
       if (kind.value==='appointment') Object.assign(details,{scope:scope.value,assignment:duty.value});
       if (kind.value==='affiliation') details.assignment=relationship.value;
+      if (!handover.hidden) {
+        details.handoverDelivery=delivery.value.trim();
+        if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(details.handoverDelivery)) {
+          throw Error('Enter the handover delivery reference shown in Records.');
+        }
+      }
       const result=await change(company.business,details);
-      message('Invitation sent. Reference '+result.reference);person.value='';
+      message('Invitation sent. Reference '+result.reference);person.value='';delivery.value='';
     }));
     panel.append(invite);
   }
@@ -293,6 +332,16 @@ export function businessWorkspaces({body, create, button, field, request, messag
       const owners=card('Ownership');
       for (const o of c.owners) owners.append(create('p',(o.name ?? o.person)+' · '+showDate(o.from)+(o.until?' to '+showDate(o.until):' to present')));
       body.append(owners);
+    }
+    if (c.handovers?.length) {
+      const history=card('Ownership handovers');
+      for (const packet of c.handovers) {
+        const item=create('details');
+        item.append(create('summary',packet.outgoingName+' to '+packet.incomingName+' · '+showDate(packet.acceptedAt)));
+        renderHandover(item,packet);
+        history.append(item);
+      }
+      body.append(history);
     }
     showPeople(c);
     if (c.canManage) {
