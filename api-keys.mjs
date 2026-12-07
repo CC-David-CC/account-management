@@ -12,18 +12,15 @@ export async function renderApiKeys({body, create, action, open, request}) {
   label.maxLength = 80;
   const labelField = create('label', 'Key label ');
   labelField.append(label);
-  const consent = create('input');
-  consent.type = 'checkbox';
-  const retention = create('label');
-  retention.append(consent,
-    ' Keep full request and reply text in my account until I delete it or close my account.');
+  const retention = create('p',
+    'We save the full text of API requests and generated replies in your account. ' +
+    'Transcripts stay until you delete them or close your account.');
   const reveal = create('div');
   reveal.setAttribute('role', 'status');
   keys.append(labelField, retention, action('Create key', async () => {
-    const result = await request('create-key', {label: label.value, retain: consent.checked});
+    const result = await request('create-key', {label: label.value});
     if (!open()) return;
     label.value = '';
-    consent.checked = false;
     const secret = create('input');
     secret.type = 'text';
     secret.readOnly = true;
