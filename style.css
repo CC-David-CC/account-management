@@ -45,3 +45,17 @@ canvas,output,a {display:block} output {font-family:monospace; overflow-wrap:any
 
 .coin-name { font-weight: 400; }
 .coin-name strong { font-weight: 750; }
+
+.account-surface article {
+  padding-block: .5rem;
+  border-bottom: 1px solid currentColor;
+}
+
+.account-surface pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.account-surface code {
+  overflow-wrap: anywhere;
+}

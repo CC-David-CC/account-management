@@ -1,3 +1,5 @@
+import {renderApiKeys} from './api-keys.mjs';
+
 import {businessWorkspaces} from './businesses.mjs';
 
 const mailSettings = {
@@ -35,10 +37,10 @@ export function mount(host) {
   let me;
   const pendingSponsorships = new Map();
   function valid() { return !closed && subject && host.storage.signedInSubject() === subject; }
-  async function request(operation, fields = {}) {
+  async function request(operation, fields = {}, resource = 'account-management') {
     const context = await host.storage.accountFileContext();
     if (!valid() || !context.valid()) throw Error('Your session ended. Sign in again.');
-    const result = await context.files.request(operation, {resource: 'account-management', ...fields});
+    const result = await context.files.request(operation, {resource, ...fields});
     if (!valid() || !context.valid()) throw Error('Your session ended. Sign in again.');
     return result;
   }
@@ -121,7 +123,12 @@ export function mount(host) {
     profile ??= await request('self');
     if (current !== page) return;
     me = profile;
-    nav.replaceChildren(action('My account', personal));
+    nav.replaceChildren(action('My account', personal), action('API keys', async () => {
+      const current = ++page;
+      await renderApiKeys({body, create, action, open: () => valid() && page === current,
+        request: (operation, fields) => request(operation, fields, 'api-inference')})
+        .catch(error => reportError(error, current));
+    }));
     if (me.businessWorkspaces) nav.append(action('My businesses', async () => {
       const view=++page;
       await businessWorkspaces({body,create,button:action,field,request,message,
