@@ -1,8 +1,13 @@
 export async function renderApiKeys({body, create, action, open, request}) {
   body.replaceChildren(create('h2', 'API keys'));
   const docs = create('p', 'OpenAI-compatible base URL ');
+  const prices = create('a', 'Worker prices and speeds');
+  prices.href = 'https://github.com/CC-David-CC/WebOS/blob/webos/public-inference-api/deploy/INFERENCE-PRICING.md';
+  prices.target = '_blank';
+  prices.rel = 'noopener noreferrer';
   docs.append(create('code', 'https://api.ksu.codes/v1'),
-    ' · 1 CC per completed reply · No transfer fee');
+    '. You pay for measured token use on the worker that answers. The API reserves the maximum cost up front and releases unused credit. No transfer fee. ',
+    prices);
   body.append(docs);
 
   const keys = create('section');
