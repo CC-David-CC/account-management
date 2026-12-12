@@ -358,16 +358,29 @@ export function mount(host) {
     const results = create('ul');
     const detail = create('section');
     let selection = 0;
-    async function find() {
-      const id = ++selection;
-      const {users} = await request('search',{query:search.value});
-      if (page!==current || id!==selection) return;
+    function clearSelection() {
+      ++selection;
       detail.replaceChildren();
       results.replaceChildren();
+      message('');
+    }
+    search.addEventListener('input',clearSelection);
+    async function find() {
+      clearSelection();
+      const query=search.value.trim();
+      if (!query || query.length>28) {
+        message('Enter part of a username (1–28 characters).');
+        search.focus();
+        return;
+      }
+      const id=selection;
+      const {users} = await request('search',{query});
+      if (page!==current || id!==selection) return;
       for (const u of users) {
         const li = create('li');
         li.append(action(u.username,async () => {
           const key=++selection;
+          detail.replaceChildren();
           const user=await request('inspect',{target:u.subject});
           if (page===current && key===selection) render(user,key);
         }));
@@ -378,17 +391,20 @@ export function mount(host) {
     const submit=action('Search',find);
     search.addEventListener('keydown',e=>{if(e.key==='Enter') submit.click();});
     body.append(field('Find by username',search),submit,results,detail);
+    search.focus();
     function render(user,key) {
       const focused = root.activeElement;
       const focusControl = detail.contains(focused) ? focused.dataset.accountControl : null;
       detail.replaceChildren(create('h3',user.username));
       const can = p=>me.permissions.includes(p);
       const target=user.subject;
+      const self=target===subject;
+      if (self) detail.append(create('p','Use My account to change your password. Your sign-in and retention settings are protected here.'));
       const updated = data=>{if(page===current && selection===key) render(data,key);};
       function toggle(title, value, permission, op, fields={}) {
         const check=input('checkbox');
         check.checked=value;
-        check.disabled=!can(permission);
+        check.disabled=!can(permission) || (self && op!=='mail');
         check.dataset.accountControl=fields.setting ?? op;
         let saving=false;
         check.addEventListener('click', event => { if (saving) event.preventDefault(); });
@@ -405,6 +421,7 @@ export function mount(host) {
           check.setAttribute('aria-disabled','true');
           try {
             const result = await request(op, {target, enabled, ...fields});
+            if (page!==current || selection!==key) return;
             updated(result);
             if (op !== 'mail') message('Setting saved.');
             else if (result.mailState === 'applied') message('Mail server settings verified.');
@@ -425,17 +442,22 @@ export function mount(host) {
       }
       toggle('Suspend sign-in',user.suspended,'users.suspend','suspend');
       toggle('Keep across resets',user.retained,'retention.manage','retention');
-      if (can('users.reset')) {
+      if (!self && can('users.reset')) {
+        const recovery=create('div');
         const reset = action('Issue password reset code',async () => {
+          if (!window.confirm(`Issue a password reset code for ${user.username}? This will invalidate any earlier code.`)) return;
+          recovery.replaceChildren();
           const result=await request('issue-reset',{target});
           if (selection!==key || page!==current) return;
           const output=create('output',result.code);
           const link=create('a','Password reset page');
           link.href='/api/accounts/reset';link.target='_blank';link.rel='noopener noreferrer';
-          detail.append(create('p','Share this one-time code privately. It expires in 15 minutes.'),output, link);
+          recovery.replaceChildren(create('p','Share this one-time code privately. It expires in 15 minutes.'),output,link);
         });
         reset.dataset.accountControl='reset-code';
-        detail.append(reset);
+        reset.disabled=user.suspended;
+        detail.append(reset,recovery);
+        if (user.suspended) detail.append(create('p','Restore sign-in before issuing a reset code.'));
       }
       const mailStatus = {
         applied: 'Verified on the mail server.',
