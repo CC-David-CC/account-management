@@ -5,16 +5,20 @@ from playwright.sync_api import expect, sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 ORIGIN = 'http://127.0.0.1:8131'
 SHELL = """<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
-<style>body{margin:0}</style><script type=module>
+<style>html,body{margin:0;height:100%}</style><script type=module>
 import {mount} from './app.mjs';
 const self={subject:'owner',username:'owner',displayName:'Owner',businessWorkspaces:true,
  serviceSponsorships:true,permissions:['users.read','users.suspend','retention.manage','users.reset','mail.manage']};
 const users=[self,{subject:'member',username:'member'}];
-window.issued=0;
+window.issued=0; window.offline=true; window.writes=[];
 const files={async request(operation,{resource,query,target}) {
  if (resource!=='account-management') throw Error('Unexpected resource');
  switch(operation) {
-  case 'self':return self;
+  case 'self':
+   if (window.offline) {window.offline=false;throw Error('Offline fixture')}
+   return self;
+  case 'password':case 'mail':case 'suspend':
+   window.writes.push(operation);throw Error('Unexpected write');
   case 'renewal-status':return {retained:true,scheduleState:'paused'};
   case 'search':return {users:users.filter(user=>user.username.includes(query))};
   case 'inspect':return {...users.find(user=>user.subject===target),suspended:false,retained:target==='owner',requestedMail:[]};
@@ -54,6 +58,9 @@ def exercise(page):
 
     page.goto(ORIGIN + '/')
     nav = page.get_by_role('navigation', name='Account settings')
+    expect(page.get_by_role('status')).to_have_text('Offline fixture')
+    expect(button('Try again')).to_be_focused()
+    button('Try again').click()
     button('Manage users').wait_for()
     page.wait_for_function("""() => document.querySelector('.window-content')
         .shadowRoot.querySelector('link').sheet !== null""")
@@ -61,6 +68,24 @@ def exercise(page):
     assert nav.get_by_role('button').count() == 5
     assert page.evaluate("tabs({})") == {'sections': nav.get_by_role('button').all_text_contents()}
     assert page.evaluate("tabs({subject:'member'}).then(()=>false, e=>e instanceof TypeError)")
+    expect(nav.locator('[aria-current=page]')).to_have_text('My account')
+    button('Save avatar').click()
+    expect(page.get_by_role('status')).to_contain_text('PNG')
+    expect(page.get_by_role('status')).to_be_in_viewport()
+    button('Change password').click()
+    expect(page.get_by_label('Current password')).to_be_focused()
+    page.get_by_label('Current password').fill('fixture')
+    page.get_by_label('New password', exact=True).fill('other')
+    button('Change password').click()
+    expect(page.get_by_label('Confirm new password')).to_be_focused()
+    page.get_by_label('Confirm new password').fill('other')
+    def cancel(dialog):
+        dialogs.append(dialog.message)
+        dialog.dismiss()
+    dialogs = []
+    page.once('dialog', cancel)
+    button('Change password').click()
+    assert 'owner' in dialogs[-1] and 'every device' in dialogs[-1]
     button('Manage users').click()
     search = page.get_by_role('searchbox')
     expect(search).to_be_focused()
@@ -74,6 +99,24 @@ def exercise(page):
     expect(page.get_by_label('Keep across resets')).to_be_disabled()
     reset = button('Issue password reset code')
     expect(reset).to_have_count(0)
+    search.fill('member')
+    search.press('Enter')
+    button('member').click()
+    expect(reset).to_be_enabled()
+    for setting in ('Suspend sign-in', 'Send outside mail', 'Receive outside mail', 'Mailbox access'):
+        page.once('dialog', cancel)
+        checkbox = page.get_by_label(setting)
+        checkbox.click()
+        expect(checkbox).not_to_be_checked()
+        assert 'member' in dialogs[-1]
+    assert len(dialogs) == 5 and page.evaluate('writes') == []
+    page.evaluate('window.offline=true')
+    button('My account').click()
+    expect(page.get_by_role('status')).to_have_text('Offline fixture')
+    expect(reset).to_have_count(0)
+    expect(page.get_by_role('checkbox')).to_have_count(0)
+    button('Try again').click()
+    button('Manage users').click()
     search.fill('member')
     search.press('Enter')
     button('member').click()

@@ -29,7 +29,7 @@ export function mount(host) {
   status.setAttribute('role', 'status');
   const surface = create('div');
   surface.className = 'account-surface';
-  surface.append(nav, body, status);
+  surface.append(nav, status, body);
   root.append(style, surface);
   const subject = host.storage?.signedInSubject?.();
   let closed = false;
@@ -52,7 +52,7 @@ export function mount(host) {
       try {
         const profile = await request('self');
         if (page !== current) return;
-        await personal(profile);
+        await openSection('My account', profile);
         if (page !== current + 1 || !valid()) return;
         nav.querySelector('button')?.focus();
         message('Your account permissions changed. Your controls were refreshed.');
@@ -125,28 +125,39 @@ export function mount(host) {
     if (profile.permissions.includes('users.read')) visible.push('Manage users');
     return visible;
   }
-  async function personal(profile) {
+  async function openSection(label, profile) {
     const current = ++page;
+    const active = () => valid() && page === current;
+    const views = {
+      'My account': () => personal(current, profile),
+      'API keys': () => renderApiKeys({body, create, action, open: active,
+        request: (operation, fields) => request(operation, fields, 'api-inference')}),
+      'My businesses': () => businessWorkspaces({body, create, button:action, field, request,
+        message: text => { if (active()) message(text); },
+        valid:active, subject, username:me.username}),
+      'Sponsorships': () => sponsorships(current),
+      'Manage users': () => manage(current),
+    };
+    message('');
+    body.replaceChildren(create('h2', label), create('p', 'Loading…'));
+    body.scrollTop = 0;
+    for (const tab of nav.children) tab.setAttribute('aria-current', tab.textContent === label ? 'page' : 'false');
+    try {
+      await views[label]();
+    } catch (error) {
+      if (!active()) return;
+      const retry = action('Try again', () => openSection(label));
+      body.replaceChildren(create('h2', label), create('p', 'Could not load this section.'), retry);
+      await reportError(error, current);
+      if (active()) retry.focus();
+    }
+  }
+  async function personal(current, profile) {
     profile ??= await request('self');
     if (current !== page) return;
     me = profile;
-    const views = {
-      'My account': personal,
-      'API keys': async () => {
-        const current = ++page;
-        await renderApiKeys({body, create, action, open: () => valid() && page === current,
-          request: (operation, fields) => request(operation, fields, 'api-inference')})
-          .catch(error => reportError(error, current));
-      },
-      'My businesses': async () => {
-        const view=++page;
-        await businessWorkspaces({body,create,button:action,field,request,message,
-          valid:()=>valid() && page===view,subject,username:me.username});
-      },
-      'Sponsorships': sponsorships,
-      'Manage users': manage,
-    };
-    nav.replaceChildren(...sections(me).map(label => action(label, views[label])));
+    nav.replaceChildren(...sections(me).map(label => action(label, () => openSection(label))));
+    nav.firstElementChild.setAttribute('aria-current', 'page');
     body.replaceChildren(create('h2', 'My account'), create('p', me.username));
     if (me.permissions.includes('retention.manage')) {
       const schedule = section('Four-hour account management');
@@ -170,7 +181,8 @@ export function mount(host) {
     name.value = me.displayName;
     name.maxLength = 64;
     if (me.canEditName) profileBox.append(field('Display name', name), action('Save name', async () => {
-      await request('display-name', {name:name.value}); message('Display name saved.');
+      await request('display-name', {name:name.value});
+      if (current === page) message('Display name saved.');
     }));
     else profileBox.append(create('p', me.displayName));
     const photo = section('Avatar');
@@ -201,29 +213,39 @@ export function mount(host) {
     }
 
     const saveAvatar = action('Save avatar', () => updateAvatar(file.files[0], removeAvatar));
-    const removeAvatar = action('Remove avatar', () => updateAvatar(null, saveAvatar));
+    const removeAvatar = action('Remove avatar', () => {
+      if (window.confirm('Remove your current avatar?')) return updateAvatar(null, saveAvatar);
+    });
     removeAvatar.hidden = !me.avatar;
     photo.append(preview, field('Profile image', file), saveAvatar, removeAvatar);
     const passwords = section('Password');
     const old = input('password','current-password');
     const next = input('password','new-password');
     const repeat = input('password','new-password');
-    passwords.append(field('Current password',old),field('New password',next),field('Confirm new password',repeat),
+    passwords.append(create('p','Use 4–32 characters. Changing your password signs you out on every device.'),
+      field('Current password',old),field('New password',next),field('Confirm new password',repeat),
       action('Change password',async () => {
-        if (next.value !== repeat.value) throw Error('New passwords must match.');
+        if (!old.value) { old.focus(); throw Error('Enter your current password.'); }
+        const length = Array.from(next.value).length;
+        if (length < 4 || length > 32) { next.focus(); throw Error('Use 4–32 characters for your new password.'); }
+        if (next.value !== repeat.value) { repeat.focus(); throw Error('New passwords must match.'); }
+        if (!window.confirm(`Change the password for ${me.username} and sign out on every device?`)) return;
         await request('password',{current:old.value,password:next.value});
-        body.replaceChildren(); nav.replaceChildren(); message('Password changed. Sign in again.');
+        ++page;
+        body.replaceChildren(create('p', 'If the desktop still shows your name, close this window and choose Sign out from your account menu.'));
+        nav.replaceChildren(); message('Password changed. Sign in again.');
       }));
   }
 
-  async function sponsorships() {
-    const current = ++page;
+  async function sponsorships(current) {
     const [result, catalog] = await Promise.all([request('sponsorship-list'), request('business-catalog')]);
     if (!valid() || current !== page) return;
     const {agreements, renewalSponsor} = result;
-    async function change(details, confirmation) {
+    async function change(details, confirmation, review) {
+      if (!valid() || current !== page || !window.confirm(review)) return;
       const input = new TextEncoder().encode(JSON.stringify([subject, details]));
       const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', input));
+      if (!valid() || current !== page) return;
       const key = 'webos:sponsorship:' + Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
       let reference = pendingSponsorships.get(key);
       try { reference ||= sessionStorage.getItem(key); } catch {}
@@ -243,8 +265,8 @@ export function mount(host) {
       }
       forget();
       if (current === page && valid()) {
-        await sponsorships();
-        message(confirmation);
+        await openSection('Sponsorships');
+        if (page === current + 1 && !status.textContent) message(confirmation);
       }
     }
     const selected = agreements.find(agreement => agreement.id === renewalSponsor);
@@ -252,7 +274,8 @@ export function mount(host) {
     selection.append(create('p', selected ? selected.payer + ' · ' + (selected.canCoverRenewal ? 'Covers the next eligible 200 CC renewal' :
       'Paused. Choose another sponsor or confirm self-payment.') : 'Self-payment from your available CC.'));
     if (selected) selection.append(action('Switch to self-payment', () =>
-      change({action:'self-pay'}, 'Your next renewal will use your own available CC.')));
+      change({action:'self-pay'}, 'Your next renewal will use your own available CC.',
+        'Use your own available CC instead of ' + selected.payer + ' for the next 200 CC renewal?')));
 
     const history = section('Sponsorship agreements');
     const states = {offered:'Awaiting acceptance', accepted:'Accepted', ended:'Ended', expired:'Expired', paused:'Paused'};
@@ -266,14 +289,17 @@ export function mount(host) {
         create('p', agreement.spent + ' of ' + agreement.cap + ' CC charged · Ends ' + new Date(agreement.expiresAt).toLocaleString()),
         create('p', 'Payer ' + agreement.payer + ' · Authorized by ' + (agreement.signer ?? agreement.payer)));
       const {id} = agreement;
+      const terms = agreement.payer + ' covers ' + services.join(' and ') + ' for ' +
+        agreement.beneficiary + ' up to ' + agreement.cap + ' CC through ' +
+        new Date(agreement.expiresAt).toLocaleString() + '.';
       if (agreement.forMe && agreement.state === 'offered') {
-        card.append(action('Accept sponsorship', () => change({action:'accept',agreement:id}, 'Sponsorship accepted.')));
+        card.append(action('Accept sponsorship', () => change({action:'accept',agreement:id}, 'Sponsorship accepted.', 'Accept this sponsorship? ' + terms)));
       }
       if (agreement.forMe && agreement.canSelect && agreement.renewal && renewalSponsor !== id) {
-        card.append(action('Use for renewals', () => change({action:'select',agreement:id}, 'Renewal sponsor selected.')));
+        card.append(action('Use for renewals', () => change({action:'select',agreement:id}, 'Renewal sponsor selected.', 'Use this sponsorship for renewals? ' + terms)));
       }
       if (['offered','accepted','paused'].includes(agreement.state)) {
-        card.append(action('End sponsorship', () => change({action:'end',agreement:id}, 'Sponsorship ended.')));
+        card.append(action('End sponsorship', () => change({action:'end',agreement:id}, 'Sponsorship ended.', 'End this sponsorship? ' + terms)));
       }
       history.append(card);
     }
@@ -302,15 +328,48 @@ export function mount(host) {
     const renewal = input('checkbox');
     renewal.checked = true;
     const opening = choose('No opening statement', catalog.companies);
+    let warning;
+    function invalidOffer(control, text) {
+      warning = {control, text};
+      control.focus();
+      throw Error(text);
+    }
+    offer.addEventListener('input', event => {
+      if (!warning || current !== page || !valid()) return;
+      const corrected = event.target === warning.control ||
+        (warning.control === renewal && event.target === opening);
+      if (corrected && status.textContent === warning.text) {
+        message('');
+        warning = null;
+      }
+    });
     offer.append(field('Recipient username', beneficiary), field('Payer', payer), field('Spending cap (CC)', cap),
       field('Expires at (local time)', expires), field('Cover four-hour renewals', renewal),
       field('Cover a company opening statement', opening), action('Offer sponsorship', async () => {
         const end = new Date(expires.value);
-        if (!Number.isFinite(end.getTime()) || end <= new Date()) throw Error('Choose a future expiration date and time.');
-        await change({action:'offer',beneficiary:beneficiary.value.trim(),cap:cap.value.trim(),
+        if (!Number.isFinite(end.getTime()) || end <= new Date()) {
+          invalidOffer(expires, 'Choose a future expiration date and time.');
+        }
+        const recipient = beneficiary.value.trim();
+        const limit = cap.value.trim();
+        if (!/^[a-z][a-z0-9]{2,27}$/.test(recipient)) {
+          invalidOffer(beneficiary, 'Enter the recipient’s WebOS username using 3–28 lowercase letters or digits, starting with a letter.');
+        }
+        if (!/^[1-9][0-9]{0,18}$/.test(limit) || BigInt(limit) > 9_000_000_000_000_000_000n) {
+          invalidOffer(cap, 'Enter a whole CC cap greater than zero.');
+        }
+        const services = [];
+        if (renewal.checked) services.push('200 CC per four-hour renewal');
+        if (opening.value) services.push('1 CC for the opening statement at ' + opening.selectedOptions[0].textContent);
+        if (!services.length) {
+          invalidOffer(renewal, 'Choose at least one service to cover.');
+        }
+        const review = 'Offer ' + recipient + ' up to ' + limit + ' CC from ' + payer.selectedOptions[0].textContent +
+          ' through ' + end.toLocaleString() + '? ' + services.join(' and ') + '.';
+        await change({action:'offer',beneficiary:recipient,cap:limit,
           expiresAt:end.toISOString(),renewal:renewal.checked,
           ...(payer.value ? {payerBusiness:payer.value} : {}), ...(opening.value ? {openingBusiness:opening.value} : {})},
-        'Sponsorship offered.');
+        'Sponsorship offered.', review);
       }));
     body.replaceChildren(create('h2', 'Sponsorships'), selection, history, offer);
   }
@@ -362,8 +421,7 @@ export function mount(host) {
       if (valid() && page === current) box.append(create('p', 'Credit timing is unavailable.'));
     }
   }
-  function manage() {
-    const current = ++page;
+  function manage(current) {
     body.replaceChildren(create('h2','Manage users'));
     const search = input('search');
     const results = create('ul');
@@ -421,11 +479,15 @@ export function mount(host) {
         check.addEventListener('click', event => { if (saving) event.preventDefault(); });
         check.addEventListener('change',async () => {
           const enabled=check.checked;
-          if (op==='retention' && !enabled && !window.confirm('Allow this account to follow the scheduled renewal and cleanup policy?')) {
+          if (op==='retention' && !enabled && !window.confirm(`Allow ${user.username} to follow the scheduled renewal and cleanup policy?`)) {
             check.checked=true;return;
           }
-          if (op==='suspend' && enabled && !window.confirm('Suspend sign-in and revoke this account’s sessions?')) {
+          if (op==='suspend' && enabled && !window.confirm(`Suspend sign-in for ${user.username} and revoke all their sessions?`)) {
             check.checked=false;return;
+          }
+          if (op==='mail' && fields.setting!=='send_local' &&
+              !window.confirm(`${enabled ? 'Enable' : 'Disable'} “${mailSettings[fields.setting]}” for ${user.username}?`)) {
+            check.checked=value;return;
           }
           // Keep the checkbox focusable while the server processes the change.
           saving=true;
@@ -499,7 +561,7 @@ export function mount(host) {
     // Use the same server grant check as My account. Never expose the profile.
     return {sections:sections(await request('self'))};
   });
-  if (subject) personal().catch(e=>message(e.message));
+  if (subject) void openSection('My account');
   else message('Sign in to use Account Management.');
   return {element,dispose(){closed=true;page++;unregister?.();root.replaceChildren();}};
 }

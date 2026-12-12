@@ -22,8 +22,21 @@ Start at **My account**. **Manage users** appears for accounts with user lookup 
 
 A signed-in Desktop can run `list-account-sections` with `{}` on a mounted Account Management window. It checks the current profile through the same authorized request and tab selection logic as **My account**. The result contains a single `sections` array of tab labels. It never includes names, codes, keys, balances or profile data. Extra arguments, a closed window or a changed session cause an error. A new call reflects revoked permissions. Changes to other accounts still require interactive controls.
 
+### Recovering from an interruption
+
+If a profile request fails, use **Try again**. The app clears the previous section before loading the new one. If sign-in has ended and your name remains in the Desktop panel, close the window, sign out and sign in again.
+
+### Checking an action
+
+Review the recipient, payer, CC cap, covered services and expiration before offering a sponsorship. Cancelling leaves the form available for editing. Check the result of an interrupted request before changing the offer. Retrying the same request preserves its reference.
+
+When creating an API key, provide a label so you can identify it later. Review the label before confirming. Store the displayed value privately, then select **Hide key**. Revocation and transcript deletion require separate confirmation. Deleting a transcript leaves usage totals in place.
+
 ## Chromium compatibility
 
 On 12 December 2026, local WebOS tests in Chromium 141 passed on Intel UHD 620 at 390 and 1366 CSS pixels and on SwiftShader at 390, 820 and 1366. The narrow layouts used touch emulation. Ordinary, moderator and administrator tests exercised the local account service, including revocation, sign-in restoration, invalidated reset codes and command parity. Business and sponsorship tests used simulated responses. Production role changes and mail delivery were outside these tests.
 
 Run `python3 tests/account_browser.py` with Playwright and Chromium installed to exercise the interface against in-memory roles.
+
+
+The test in `tests/account_controls.py` used in-memory account and key data at 320, 390, 820 and 1366 pixels on both renderers. It covered validation, cancelling, retrying an interrupted offer and avoiding stale transcript results. Run it once with `--renderer gpu` and once with `--renderer software`. Clipboard access, real key issuance and live sponsorships remain outside this test.

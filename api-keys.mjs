@@ -19,10 +19,24 @@ export async function renderApiKeys({body, create, action, open, request}) {
   labelField.append(label);
   const reveal = create('div');
   reveal.setAttribute('role', 'status');
+  function hideKey() {
+    reveal.replaceChildren();
+    label.focus();
+  }
+  let keyRevision = 0;
   keys.append(labelField, action('Create key', async () => {
-    const result = await request('create-key', {label: label.value});
     if (!open()) return;
-    label.value = '';
+    if (reveal.childElementCount) {
+      reveal.querySelector('input').focus();
+      throw Error('Copy the displayed key if you need it, then hide it before creating another.');
+    }
+    const name = label.value.trim();
+    if (!name) { label.focus(); throw Error('Enter a key label.'); }
+    const review = 'Create API key “' + name + '”? Anyone with this key can spend your CC.';
+    if (!body.ownerDocument.defaultView.confirm(review)) return;
+    const result = await request('create-key', {label:name});
+    if (!open()) return;
+    if (label.value.trim() === name) label.value = '';
     const secret = create('input');
     secret.type = 'text';
     secret.readOnly = true;
@@ -30,7 +44,7 @@ export async function renderApiKeys({body, create, action, open, request}) {
     secret.value = result.secret;
     reveal.replaceChildren(create('p', 'Copy this key now. You can reveal it only here.'), secret,
       action('Copy API key', () => navigator.clipboard.writeText(secret.value)),
-      action('Hide key', () => reveal.replaceChildren()));
+      action('Hide key', hideKey));
     secret.select();
     await refreshKeys();
   }), reveal);
@@ -38,20 +52,32 @@ export async function renderApiKeys({body, create, action, open, request}) {
   keys.append(keyList);
 
   async function refreshKeys() {
+    const current = ++keyRevision;
     const {keys: rows} = await request('list-keys');
-    if (!open()) return;
+    if (!open() || current !== keyRevision) return;
     keyList.replaceChildren(...rows.map(row => {
       const item = create('li', row.label + ' · ' + row.prefix + '…');
       if (row.revoked_at) item.append(' · Revoked');
       else item.append(' ', action('Revoke', async () => {
-        if (!body.ownerDocument.defaultView.confirm('Revoke this API key?')) return;
+        const review = 'Revoke API key “' + row.label + '” (' + row.prefix + '…)? Apps using it will stop working.';
+        if (!open() || !body.ownerDocument.defaultView.confirm(review)) return;
         await request('revoke-key', {id: row.id});
+        if (!open()) return;
+        if (reveal.querySelector('input')?.value.startsWith(row.prefix)) reveal.replaceChildren();
+        item.replaceChildren(row.label + ' · ' + row.prefix + '… · Revoked');
+        label.focus();
         await refreshKeys();
       }));
       return item;
     }));
   }
 
+  let historyRevision = 0;
+  let transcriptRevision = 0;
+  function clearTranscript() {
+    ++transcriptRevision;
+    detail.replaceChildren();
+  }
   const usage = create('section');
   usage.append(create('h3', 'Request history'));
   const history = create('div');
@@ -60,15 +86,19 @@ export async function renderApiKeys({body, create, action, open, request}) {
   usage.append(action('Delete all transcripts', async () => {
     if (!body.ownerDocument.defaultView.confirm('Permanently delete all API request and reply text? Usage totals will remain.')) return;
     await request('delete-transcripts');
+    if (!open()) return;
+    clearTranscript();
+    history.querySelectorAll('button').forEach(control => control.remove());
     await refreshHistory();
   }), history, next, detail);
   body.append(keys, usage);
 
   async function refreshHistory(before) {
+    const current = ++historyRevision;
     const {requests, next: cursor} = await request('list-requests', before ? {before} : {});
-    if (!open()) return;
+    if (!open() || current !== historyRevision) return;
     history.replaceChildren();
-    detail.replaceChildren();
+    clearTranscript();
     next.replaceChildren();
     if (!requests.length) history.append(create('p', 'No requests on this page.'));
     for (const item of requests) {
@@ -84,15 +114,25 @@ export async function renderApiKeys({body, create, action, open, request}) {
       row.append(create('code', item.id));
       if (item.transcript) {
         row.append(action('View transcript', async () => {
+          clearTranscript();
+          const revision = transcriptRevision;
           const result = await request('get-transcript', {id: item.id});
-          if (!open()) return;
+          if (!open() || revision !== transcriptRevision || !history.contains(row)) return;
           detail.replaceChildren(create('h4', 'Transcript · ' + item.id));
           const messages = [...result.messages, ...(result.response?.choices.map(c => c.message) ?? [])];
           for (const message of messages) detail.append(create('h5', message.role), create('pre', message.content));
+          detail.append(action('Hide transcript', () => {
+            clearTranscript();
+            row.querySelector('button')?.focus();
+          }));
           detail.scrollIntoView({block: 'nearest'});
         }), action('Delete transcript', async () => {
-          if (!body.ownerDocument.defaultView.confirm('Permanently delete this transcript?')) return;
+          const review = 'Permanently delete transcript ' + item.id + '? Usage totals will remain.';
+          if (!body.ownerDocument.defaultView.confirm(review)) return;
           await request('delete-transcript', {id: item.id});
+          if (!open()) return;
+          clearTranscript();
+          row.querySelectorAll('button').forEach(control => control.remove());
           await refreshHistory(before);
         }));
       }

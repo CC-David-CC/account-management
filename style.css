@@ -6,7 +6,9 @@
   --text: #f0f4f8;
   --border: #8896a4;
   --accent: #9bcbff;
-  min-height:100%;
+  display:grid;
+  grid-template-rows:auto auto minmax(6rem,1fr);
+  height:100%;
   background:var(--surface);
   color:var(--text);
 }
@@ -23,7 +25,11 @@
 * {box-sizing:border-box}
 nav {display:flex; flex-wrap:wrap; gap:.5rem; padding:.75rem 1rem; background:var(--navigation); border-bottom:1px solid var(--border)}
 main,[role=status] {overflow-wrap:anywhere; max-width:48rem; margin:auto; padding:.75rem 1rem}
-[role=status]:empty {padding:0}
+nav:empty {display:none}
+nav button[aria-current=page] {box-shadow:inset 0 -3px var(--accent)}
+main {grid-row:3; width:100%; margin:0 auto; overflow:auto}
+.account-surface > [role=status] {grid-row:2; width:100%; background:var(--navigation); border-top:1px solid var(--border)}
+[role=status]:empty {display:none}
 section {background:var(--card); border:1px solid var(--border); border-radius:.4rem; padding:1rem; margin:.7rem 0}
 section:empty {display:none}
 h2,h3 {margin:0 0 .65rem; font-size:1.2rem} h2 {font-size:1.5rem}
