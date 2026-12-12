@@ -118,24 +118,35 @@ export function mount(host) {
       return btoa(String.fromCharCode(...raw));
     } finally { bitmap.close(); }
   }
+  function sections(profile) {
+    const visible = ['My account', 'API keys'];
+    if (profile.businessWorkspaces) visible.push('My businesses');
+    if (profile.serviceSponsorships) visible.push('Sponsorships');
+    if (profile.permissions.includes('users.read')) visible.push('Manage users');
+    return visible;
+  }
   async function personal(profile) {
     const current = ++page;
     profile ??= await request('self');
     if (current !== page) return;
     me = profile;
-    nav.replaceChildren(action('My account', personal), action('API keys', async () => {
-      const current = ++page;
-      await renderApiKeys({body, create, action, open: () => valid() && page === current,
-        request: (operation, fields) => request(operation, fields, 'api-inference')})
-        .catch(error => reportError(error, current));
-    }));
-    if (me.businessWorkspaces) nav.append(action('My businesses', async () => {
-      const view=++page;
-      await businessWorkspaces({body,create,button:action,field,request,message,
-        valid:()=>valid() && page===view,subject,username:me.username});
-    }));
-    if (me.serviceSponsorships) nav.append(action('Sponsorships', sponsorships));
-    if (me.permissions.includes('users.read')) nav.append(action('Manage users', manage));
+    const views = {
+      'My account': personal,
+      'API keys': async () => {
+        const current = ++page;
+        await renderApiKeys({body, create, action, open: () => valid() && page === current,
+          request: (operation, fields) => request(operation, fields, 'api-inference')})
+          .catch(error => reportError(error, current));
+      },
+      'My businesses': async () => {
+        const view=++page;
+        await businessWorkspaces({body,create,button:action,field,request,message,
+          valid:()=>valid() && page===view,subject,username:me.username});
+      },
+      'Sponsorships': sponsorships,
+      'Manage users': manage,
+    };
+    nav.replaceChildren(...sections(me).map(label => action(label, views[label])));
     body.replaceChildren(create('h2', 'My account'), create('p', me.username));
     if (me.permissions.includes('retention.manage')) {
       const schedule = section('Four-hour account management');
@@ -477,7 +488,18 @@ export function mount(host) {
       }
     }
   }
+  const unregister = (subject ? host.commands : null)?.register({
+    id:'list-account-sections',
+    description:'List the Account Management tabs available to the signed-in user.',
+    parameters:{}
+  }, async args => {
+    if (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).length) {
+      throw TypeError('List account sections takes no arguments.');
+    }
+    // Use the same server grant check as My account. Never expose the profile.
+    return {sections:sections(await request('self'))};
+  });
   if (subject) personal().catch(e=>message(e.message));
   else message('Sign in to use Account Management.');
-  return {element,dispose(){closed=true;page++;root.replaceChildren();}};
+  return {element,dispose(){closed=true;page++;unregister?.();root.replaceChildren();}};
 }

@@ -25,7 +25,15 @@ const files={async request(operation,{resource,query,target}) {
  }
 }};
 const storage={signedInSubject:()=>self.subject,accountFileContext:async()=>({files,valid:()=>true})};
-document.body.append(mount({storage}).element);
+const commands = {register(spec,handler) {
+ if (spec.id !== 'list-account-sections') throw Error('Unexpected command');
+ window.tabs=handler;
+ return () => {delete window.tabs};
+}};
+const account=mount({storage,commands});
+document.body.append(account.element);
+window.revoke=()=>{self.permissions=[]};
+window.closeAccount=()=>account.dispose();
 </script>"""
 
 
@@ -51,6 +59,8 @@ def exercise(page):
         .shadowRoot.querySelector('link').sheet !== null""")
     assert nav.evaluate('n => n.scrollWidth <= n.clientWidth')
     assert nav.get_by_role('button').count() == 5
+    assert page.evaluate("tabs({})") == {'sections': nav.get_by_role('button').all_text_contents()}
+    assert page.evaluate("tabs({subject:'member'}).then(()=>false, e=>e instanceof TypeError)")
     button('Manage users').click()
     search = page.get_by_role('searchbox')
     expect(search).to_be_focused()
@@ -83,6 +93,10 @@ def exercise(page):
     expect(reset).to_have_count(0)
     expect(page.locator('output')).to_have_count(0)
     expect(button('member')).to_have_count(0)
+    page.evaluate("revoke()")
+    assert page.evaluate("tabs({})") == {'sections':['My account','API keys','My businesses','Sponsorships']}
+    page.evaluate("closeAccount()")
+    assert page.evaluate("typeof tabs") == 'undefined'
 
 
 if __name__ == '__main__':

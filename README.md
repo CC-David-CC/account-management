@@ -15,3 +15,15 @@ A bookkeeper can enter balanced opening amounts, the home currency, local calend
 The entry point is `app.mjs`, which exports `mount(host)`. Its stylesheet is `style.css`. There are no app dependencies or compilation steps. Run `node --check app.mjs` and `node --check businesses.mjs` in this checkout. The WebOS viewer builder accepts `--account-management enabled` and packages both modules and the stylesheet in the app’s content-addressed directory. The app uses the signed WebOS Files gateway transport to reach the Accounts backend. The account service resolves permissions from the signed-in subject for each request.
 
 The queue, database migration, reset behavior and rollout checks are documented in the WebOS checkout under `migration/ACCOUNT-MANAGEMENT-AND-MAIL-PLAN.md`.
+
+## Access and recovery
+
+Start at **My account**. **Manage users** appears for accounts with user lookup permission. Enter part of a username, choose Search and select the intended account. Editing the search clears the previous selection. Each reset code requires confirmation, replaces the earlier code and should be shared privately. Use **My account** to change your own password. Keep sign-in, retention and mail permissions separate.
+
+A signed-in Desktop can run `list-account-sections` with `{}` on a mounted Account Management window. It checks the current profile through the same authorized request and tab selection logic as **My account**. The result contains a single `sections` array of tab labels. It never includes names, codes, keys, balances or profile data. Extra arguments, a closed window or a changed session cause an error. A new call reflects revoked permissions. Changes to other accounts still require interactive controls.
+
+## Chromium compatibility
+
+On 12 December 2026, local WebOS tests in Chromium 141 passed on Intel UHD 620 at 390 and 1366 CSS pixels and on SwiftShader at 390, 820 and 1366. The narrow layouts used touch emulation. Ordinary, moderator and administrator tests exercised the local account service, including revocation, sign-in restoration, invalidated reset codes and command parity. Business and sponsorship tests used simulated responses. Production role changes and mail delivery were outside these tests.
+
+Run `python3 tests/account_browser.py` with Playwright and Chromium installed to exercise the interface against in-memory roles.
