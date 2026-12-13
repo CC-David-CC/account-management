@@ -4,7 +4,7 @@ export const directoryTitles = {people:'People and affiliations', crm:'Customers
 
 export function businessWorkspaces({body, create, button, field, request, message, valid, subject, username,
   destination='management', openPersonal}) {
-  let sequence = 0;
+  let sequence = 0, clearOpening;
   const managing=destination==='management';
   const directory=Object.hasOwn(directoryTitles,destination);
   const title=directory?directoryTitles[destination]:managing?'My businesses':destination==='accounting'?'Company books':'Company statements';
@@ -51,10 +51,12 @@ export function businessWorkspaces({body, create, button, field, request, messag
   // Retain only a digest and reference while a confirmation is outstanding.
   // Re-entering the same action after a lost response reopens its receipt.
   const pending = new Map();
-  async function change(business, details) {
+  async function change(business, details, stillCurrent) {
     const bytes = new TextEncoder().encode(JSON.stringify([subject, business, details]));
     const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
       .map(b => b.toString(16).padStart(2,'0')).join('');
+    // The draft can change while its idempotency key is being computed.
+    if (stillCurrent && !stillCurrent()) return null;
     const key = 'webos:business-action:'+digest;
     let id = pending.get(key);
     try { id ||= sessionStorage.getItem(key); } catch {}
@@ -75,6 +77,7 @@ export function businessWorkspaces({body, create, button, field, request, messag
     return result;
   }
   async function personal() {
+    clearOpening?.();
     await task('select',{business:null});
     if (openPersonal) openPersonal(); else await home();
   }
@@ -122,27 +125,27 @@ export function businessWorkspaces({body, create, button, field, request, messag
     update();
   }
   async function home(openSelected=false) {
+    clearOpening?.();
     const current = ++sequence;
     const catalog = await task('catalog');
     if (!valid() || current !== sequence) return;
     const chosen = catalog.companies.find(c => c.id === catalog.active);
     if (openSelected && chosen && (directory || chosen.canKeepBooks)) return detail(chosen.id);
     body.replaceChildren(create('h2',title));
-    const searchable = managing && catalog.companies.length > 1;
+    const eligible = managing || directory ? catalog.companies : catalog.companies.filter(c=>c.canKeepBooks);
     const counts = new Map();
-    if (searchable) {
-      for (const company of catalog.companies) {
-        const name = fold(company.name);
-        counts.set(name, (counts.get(name) ?? 0) + 1);
-      }
+    for (const company of eligible) {
+      const name = fold(company.name);
+      counts.set(name, (counts.get(name) ?? 0) + 1);
     }
-    // Show long references only when names alone cannot identify a choice.
-    const caption = c => searchable && counts.get(fold(c.name)) > 1 ? c.name+' · '+c.id : c.name;
+    // Keep quick access for distinct embedded choices and single-business lists.
+    const searchable = eligible.length > 1 && (managing || counts.size < eligible.length);
+    const caption = c => counts.get(fold(c.name)) > 1 ? c.name+' · '+c.id : c.name;
     body.append(create('p','Acting for '+(chosen ? caption(chosen) : username)));
+    if (!managing && searchable) body.append(create('p','Opening a business makes it active. Check the reference when names match.'));
     if (!directory && (chosen || !managing)) body.append(button(managing?'Use personal account':destination==='accounting'?'Open my personal book':'Open my personal records',personal));
     const rows = [];
-    for (const company of catalog.companies) {
-      if (!directory && !managing && !company.canKeepBooks) continue;
+    for (const company of eligible) {
       const open = button('Open '+caption(company), () => {
         if (valid() && !open.hidden && body.contains(open)) return detail(company.id);
       });
@@ -292,29 +295,75 @@ export function businessWorkspaces({body, create, button, field, request, messag
     for (const sponsor of company.openingSponsors ?? []) payers.push(['sponsor:'+sponsor.id,sponsor.payer+' sponsorship']);
     const [payerLabel,payer]=select('Charged to',payers);
     const quote=create('div');
+    const business=company.business, companyName=company.name;
+    let revision=0, posting=false, posted=false;
+    const clear=()=>{revision++;quote.replaceChildren();};
+    clearOpening=clear;
+    const active=()=>valid() && panel.contains(section) && company.business===business && company.name===companyName;
+    const values=()=>JSON.stringify([currency.value,calendar.value,effective.value,payer.value,
+      lines.map(({account,value})=>[account.value,value.value])]);
     const review=button('Review opening statement',async () => {
+      if (posting || posted || !active()) return;
+      clear();
       if (!payer.value) throw Error('Choose who will pay the 1 CC service charge.');
+      const version=revision, snapshot=values();
+      function current() {
+        if (version!==revision) return false;
+        if (active() && values()===snapshot) return true;
+        clear();
+        return false;
+      }
       const draft={action:'open-book',currency:currency.value.trim().toUpperCase(),calendar:calendar.value.trim(),effective:effective.value,
         lines:lines.map(({account,value})=>({account:account.value.trim(),amount:value.value.trim()})),payer:payer.value};
-      const price=await task('opening-quote',{business:company.business,payer:payer.value});
-      if (!valid())return;
-      const payerName=price.payerName ?? (price.payer===subject?username:company.name);
-      const summary=facts([['Acting for',company.name],['Entered by',username],['Charged to',payerName],
+      let price;
+      try {price=await task('opening-quote',{business,payer:draft.payer});}
+      catch (error) {if (current()) throw error;return;}
+      if (!current()) return;
+      // A sponsorship selects a grant. Its quoted payer is the actual wallet.
+      const selected=price.sponsorship?'sponsor:'+price.sponsorship:price.payer;
+      if (selected!==draft.payer || price.price!=='1' || (price.actingFor!==undefined && price.actingFor!==business) ||
+          (price.actor!==undefined && price.actor!==subject)) throw Error('Review the opening statement again.');
+      const details={...draft,payer:price.payer,price:price.price,funding:price.funding,
+        ...(price.sponsorship ? {sponsorship:price.sponsorship} : {})};
+      const payerName=price.payerName ?? (price.payer===subject?username:companyName);
+      const summary=facts([['Acting for',companyName],['Business reference',business],['Entered by',username],['Charged to',payerName],
         ['Price',price.price+' CC for one posted opening statement'],['Funding wallet',price.funding ?? 'Insufficient available credits']]);
+      const funded=['regular','trial'].includes(details.funding);
       const confirm=button('Confirm opening statement and pay 1 CC',async () => {
-        await change(company.business,{...draft,payer:price.payer,price:price.price,funding:price.funding,
-          ...(price.sponsorship ? {sponsorship:price.sponsorship} : {})});
-        await detail(company.business);message('Opening statement posted.');
+        const ready=()=>current() && quote.contains(confirm);
+        if (!funded || posting || posted || !ready()) return;
+        posting=true;
+        section.inert=true;
+        try {
+          if (!await change(business,details,ready)) return;
+          posted=true;
+          const visible=current();
+          clear();
+          if (!visible) return;
+          try {await detail(business);}
+          catch (error) {
+            if (valid()) message('Opening statement posted. Reopen the business to see it.');
+            return;
+          }
+          if (valid()) message('Opening statement posted.');
+        } catch (error) {
+          clear();
+          throw error;
+        } finally {
+          posting=false;
+          section.inert=false;
+        }
       });
-      confirm.disabled=!price.funding;
+      confirm.disabled=!funded;
       quote.replaceChildren(create('h4','Review opening statement'),summary,
         create('p',draft.currency+' · '+draft.calendar+' · '+draft.effective),
         ...draft.lines.map(l=>create('p',l.account+'  '+l.amount+' '+draft.currency)),confirm);
       quote.scrollIntoView({block:'nearest'});
     });
-    section.addEventListener('input',()=>quote.replaceChildren());
+    section.addEventListener('input',clear,true);
+    section.addEventListener('change',clear,true);
     section.append(currencyLabel,calendarLabel,effectiveLabel,create('p','Enter debits as positive amounts and credits as negative amounts.'),rows,
-      button('Add opening account',()=>{quote.replaceChildren();appendLine();}),payerLabel,review,quote);
+      button('Add opening account',()=>{clear();appendLine();}),payerLabel,review,quote);
     panel.append(section);
   }
   function showPeople(c) {
@@ -364,6 +413,7 @@ export function businessWorkspaces({body, create, button, field, request, messag
     body.append(affiliations);
   }
   async function detail(business) {
+    clearOpening?.();
     const current=++sequence;
     const c=await task('detail',{business});
     if (!valid()||current!==sequence) return;

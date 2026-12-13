@@ -72,3 +72,29 @@ rules. Separate real business workflows need further review.
 The December 13 tests used Chromium 141 and an Intel UHD 620 at 390 and 1366
 CSS pixels. SwiftShader software rendering ran at 390, 820 and 1366 pixels.
 Touch was emulated. Physical devices and assistive technology remain open.
+
+## Reviewing opening balances in WebOS
+
+Open **Company books** in Accounting. When names match, filter by the
+business name or reference and check the full reference before opening it.
+Choosing a business changes the active workspace. Return to your personal
+book when finished.
+
+Before confirming an opening statement, check the acting business, payer,
+amounts and service charge. If a field changes, select **Review opening
+statement** again. An earlier quote cannot confirm the revised amounts,
+even when the service charge is unchanged. Reopen the business to check
+an accepted statement if the receipt fails to load.
+
+The December 13, 2026 rehearsal used the Accounting dialog and simulated
+services. Editing balanced EUR entries from 10 to 20 while a quote was
+pending invalidated the old review. Only the revised entries reached the
+simulation after confirmation. The account desktop checks covered a failed
+profile load, a personal account and filtering 204 simulated businesses.
+Both Intel UHD 620 graphics and SwiftShader passed in Chromium 141 at
+390 and 1366 CSS pixels. SwiftShader also passed at 820. Mobile touch was
+emulated. These checks do not certify a live payment, a physical phone or
+screen-reader use.
+
+Run `node --test tests/business-navigation.test.mjs tests/business-quotes.test.mjs`
+for the navigation and quote regressions.
