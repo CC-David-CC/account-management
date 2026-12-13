@@ -132,9 +132,20 @@ export function mount(host) {
       'My account': () => personal(current, profile),
       'API keys': () => renderApiKeys({body, create, action, open: active,
         request: (operation, fields) => request(operation, fields, 'api-inference')}),
-      'My businesses': () => businessWorkspaces({body, create, button:action, field, request,
-        message: text => { if (active()) message(text); },
-        valid:active, subject, username:me.username}),
+      'My businesses': async () => {
+        // Keep the guidance with this settings view when the shared workspace
+        // replaces its contents after opening a company or returning to the list.
+        const panel = create('div');
+        const guidance = create('p', 'Opening a business makes it active. Choose “My account” to return without switching. To act as yourself again, choose “Use personal account”.');
+        guidance.id = 'business-selection';
+        panel.setAttribute('role', 'group');
+        panel.setAttribute('aria-label', 'Business settings');
+        panel.setAttribute('aria-describedby', guidance.id);
+        await businessWorkspaces({body:panel, create, button:action, field, request,
+          message: text => { if (active()) message(text); },
+          valid:active, subject, username:me.username});
+        if (active()) body.replaceChildren(guidance, panel);
+      },
       'Sponsorships': () => sponsorships(current),
       'Manage users': () => manage(current),
     };

@@ -40,3 +40,20 @@ Run `python3 tests/account_browser.py` with Playwright and Chromium installed to
 
 
 The test in `tests/account_controls.py` used in-memory account and key data at 320, 390, 820 and 1366 pixels on both renderers. It covered validation, cancelling, retrying an interrupted offer and avoiding stale transcript results. Run it once with `--renderer gpu` and once with `--renderer software`. Clipboard access, real key issuance and live sponsorships remain outside this test.
+
+## WebOS first-use checks on December 13, 2026
+
+In **My businesses**, check who you are acting for before opening a company.
+Opening a company selects it. **My account** returns to your settings and
+keeps the current selection. **Use personal account** changes the selection.
+
+The desktop checks compared the visible tabs with `list-account-sections`,
+retried a failed profile load and followed Help back to the original search.
+A synthetic business catalog tested the selection guidance. An ordinary
+personal profile without the business grant hid that section. No real company
+was selected and no owner privileges were exercised.
+
+The local WebOS checks used Chromium 141 with an Intel UHD 620 and with
+SwiftShader software rendering at 390 and 1366 CSS pixels. An 820 pixel
+layout ran in software. Touch was emulated. Physical phones and assistive
+technology still need separate trials.
