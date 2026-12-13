@@ -68,3 +68,9 @@ canvas,output,a {display:block} output {font-family:monospace; overflow-wrap:any
 
 nav button {margin:0}
 section h3:not(:first-child) {margin-top:1rem}
+
+.business-filter {margin:.8rem 0}
+.business-filter input {width:100%}
+.business-filter :is(button,input), .business-choices button {min-height:2.75rem}
+.business-choices {display:flex; flex-wrap:wrap; gap:.5rem}
+.business-choices button {max-width:100%; margin:0}

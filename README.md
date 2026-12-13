@@ -6,6 +6,8 @@ Accounts with the user-search permission also see **Manage users**. The backend 
 
 ## My businesses
 
+With two or more businesses, type part of a name or reference to narrow the list. The filter runs on this device and keeps the current selection. **Clear filter** or Escape restores the list. If names match, check the reference before choosing **Open**. Opening a business makes it active. **Open by reference** remains separate for a full reference.
+
 An eligible signed-in person can register their own business or provision one for a client. The client accepts ownership. Each business starts with its own book and an empty regular CC wallet. Owners invite people by username and date their company or branch duties independently of customer, supplier, resident and employment relationships. A successor accepts before the departing owner’s authority ends. Existing team memberships remain visible under Team projects.
 
 A bookkeeper can enter balanced opening amounts, the home currency, local calendar and effective date. The confirmation identifies the acting business and the payer before posting the 1 CC service charge. Accounting and Records reopen the same company statement, including the original signer and payment reference.
@@ -57,3 +59,16 @@ The local WebOS checks used Chromium 141 with an Intel UHD 620 and with
 SwiftShader software rendering at 390 and 1366 CSS pixels. An 820 pixel
 layout ran in software. Touch was emulated. Physical phones and assistive
 technology still need separate trials.
+
+## Searching My businesses
+
+The local desktop rehearsal used 204 simulated businesses. A duplicate name
+showed two distinct references. A reference fragment narrowed the list to
+one choice. Enter left the active company unchanged. Escape and Clear filter
+restored the list and focus without another request. The session did not
+select a company. The shared list still respects each destination's access
+rules. Separate real business workflows need further review.
+
+The December 13 tests used Chromium 141 and an Intel UHD 620 at 390 and 1366
+CSS pixels. SwiftShader software rendering ran at 390, 820 and 1366 pixels.
+Touch was emulated. Physical devices and assistive technology remain open.

@@ -78,6 +78,49 @@ export function businessWorkspaces({body, create, button, field, request, messag
     await task('select',{business:null});
     if (openPersonal) openPersonal(); else await home();
   }
+  const fold = text => text.trim().normalize().toLowerCase();
+  function businessFilter(rows) {
+    const [label, query] = input('search','Filter businesses by name or reference',120);
+    query.autocomplete = 'off';
+    query.spellcheck = false;
+    const clear = create('button','Clear filter');
+    clear.type = 'button';
+    const result = create('span');
+    result.setAttribute('aria-live','polite');
+    result.setAttribute('aria-atomic','true');
+    const controls = create('div'), choices = create('div');
+    controls.className = 'business-filter';
+    choices.className = 'business-choices';
+    controls.append(label,clear,result);
+    for (const row of rows) choices.append(row.open);
+    body.append(controls,choices);
+    function update() {
+      if (!valid()) return;
+      const term = fold(query.value);
+      let count = 0;
+      for (const row of rows) {
+        const match = row.name.includes(term) || row.reference.includes(term);
+        row.open.hidden = !match;
+        if (match) count++;
+      }
+      clear.disabled = !query.value;
+      result.textContent = count ? count+' of '+rows.length+' businesses' : 'No matches.';
+    }
+    function reset() {
+      query.value = '';
+      update();
+      query.focus();
+    }
+    clear.addEventListener('click',reset);
+    query.addEventListener('input',update);
+    query.addEventListener('keydown',event => {
+      if (event.isComposing || event.key !== 'Escape' || !query.value) return;
+      event.preventDefault();
+      event.stopPropagation();
+      reset();
+    });
+    update();
+  }
   async function home(openSelected=false) {
     const current = ++sequence;
     const catalog = await task('catalog');
@@ -85,11 +128,28 @@ export function businessWorkspaces({body, create, button, field, request, messag
     const chosen = catalog.companies.find(c => c.id === catalog.active);
     if (openSelected && chosen && (directory || chosen.canKeepBooks)) return detail(chosen.id);
     body.replaceChildren(create('h2',title));
-    body.append(create('p','Acting for '+(chosen?.name ?? username)));
-    if (!directory && (chosen || !managing)) body.append(button(managing?'Use personal account':destination==='accounting'?'Open my personal book':'Open my personal records',personal));
-    for (const company of catalog.companies) {
-      if (directory || managing || company.canKeepBooks) body.append(button('Open '+company.name, () => detail(company.id)));
+    const searchable = managing && catalog.companies.length > 1;
+    const counts = new Map();
+    if (searchable) {
+      for (const company of catalog.companies) {
+        const name = fold(company.name);
+        counts.set(name, (counts.get(name) ?? 0) + 1);
+      }
     }
+    // Show long references only when names alone cannot identify a choice.
+    const caption = c => searchable && counts.get(fold(c.name)) > 1 ? c.name+' · '+c.id : c.name;
+    body.append(create('p','Acting for '+(chosen ? caption(chosen) : username)));
+    if (!directory && (chosen || !managing)) body.append(button(managing?'Use personal account':destination==='accounting'?'Open my personal book':'Open my personal records',personal));
+    const rows = [];
+    for (const company of catalog.companies) {
+      if (!directory && !managing && !company.canKeepBooks) continue;
+      const open = button('Open '+caption(company), () => {
+        if (valid() && !open.hidden && body.contains(open)) return detail(company.id);
+      });
+      if (searchable) rows.push({open, name:fold(company.name), reference:fold(company.id)});
+      else body.append(open);
+    }
+    if (searchable) businessFilter(rows);
     if (managing && catalog.existingTeams?.length) {
       const teams=card('Team projects');
       for (const team of catalog.existingTeams) teams.append(create('p',team.name+' · '+(team.role==='manager'?'Manager':'Worker')));
