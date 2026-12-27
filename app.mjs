@@ -1,3 +1,4 @@
+import {billingReview} from './billing-review.mjs';
 import {renderApiKeys} from './api-keys.mjs';
 
 import {businessWorkspaces} from './businesses.mjs';
@@ -122,6 +123,8 @@ export function mount(host) {
     const visible = ['My account', 'API keys'];
     if (profile.businessWorkspaces) visible.push('My businesses');
     if (profile.serviceSponsorships) visible.push('Sponsorships');
+    if (profile.billingReview) visible.push('Billing');
+    if (profile.billingReview && profile.permissions.includes('billing.review')) visible.push('Billing review');
     if (profile.permissions.includes('users.read')) visible.push('Manage users');
     return visible;
   }
@@ -147,6 +150,8 @@ export function mount(host) {
         if (active()) body.replaceChildren(guidance, panel);
       },
       'Sponsorships': () => sponsorships(current),
+      'Billing': () => billingReview({body, create, action, field, request, active, review:false}),
+      'Billing review': () => billingReview({body, create, action, field, request, active, review:true}),
       'Manage users': () => manage(current),
     };
     message('');

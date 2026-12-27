@@ -1,6 +1,7 @@
 """Playwright account control rehearsals. The entire gateway is in memory."""
 import argparse
 from pathlib import Path
+import os
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -63,7 +64,7 @@ def intercept(route):
     url = route.request.url
     if url == ORIGIN:
         return route.fulfill(body=SHELL, content_type='text/html')
-    for name in ('app.mjs', 'api-keys.mjs', 'businesses.mjs', 'style.css'):
+    for name in ('app.mjs', 'api-keys.mjs', 'billing-review.mjs', 'businesses.mjs', 'style.css'):
         if url == ORIGIN + name:
             kind = 'text/css' if name.endswith('.css') else 'text/javascript'
             return route.fulfill(path=ROOT / name, content_type=kind)
@@ -208,7 +209,7 @@ if __name__ == '__main__':
     flags = (['--enable-gpu', '--use-gl=angle', '--use-angle=gl'] if args.renderer == 'gpu'
              else ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(channel='chromium', args=flags)
+        browser = pw.chromium.launch(channel='chromium', executable_path=os.environ.get('BROWSER_BIN'), chromium_sandbox=True, args=flags)
         try:
             for width, height in ((390,844),(1366,810)):
                 page = browser.new_page(viewport={'width':width,'height':height},

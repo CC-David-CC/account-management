@@ -98,3 +98,13 @@ screen-reader use.
 
 Run `node --test tests/business-navigation.test.mjs tests/business-quotes.test.mjs`
 for the navigation and quote regressions.
+
+## Billing
+
+Under **System Tools → Account Management → Billing**, look up a bill by number, request ID or exact ledger reference. Filter by service or status. A reservation temporarily reduces available credits. A released reservation and a separate charge for the same request are two stages of payment. Only the charge counts as spending.
+
+Open a charged entry and select **Dispute charge**. Write an explanation, preview it and confirm. Check **Disputes** for the outcome. A full refund returns credits to the original wallets. The original charge stays in the history.
+
+**Billing review** requires the server permission `billing.review`. Reviewers can see aging reservations, new disputes and late evidence. A reviewer cannot decide their own personal bill. Only a Treasury operator with review permission can refund a posted charge. An eligible inference hold can be waived or assessed using verified counts. Check the proposed amount and enter an explanation suitable for the customer. Each change requires a fresh preview and explicit confirmation.
+
+The PostgreSQL gateway advertises these screens through `billingReview`. See [deployment and checks](https://github.com/CC-David-CC/WebOS/tree/webos/account-billing-review/deploy/billing-review). The app command list offers navigation discovery only.
